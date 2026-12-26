@@ -14,7 +14,7 @@ import {
   approveWorkRequestBodySchema,
   type ApproveWorkRequestInput,
 } from "@/lib/validation/operatorWorkRequest";
-import { cleanupTenant, createTenant, type TestTenant } from "../helpers/tenant";
+import { cleanupTenant, createTenant, setMeter, type TestTenant } from "../helpers/tenant";
 
 /**
  * The operator-reported job flow (start -> end -> admin approve/reject) turns
@@ -43,6 +43,9 @@ const operatorActor = (tenant: TestTenant): AuditActor => ({
 async function pendingRequest(tenant = t, readings = { start: 100, end: 108.5 }) {
   const actor = operatorActor(tenant);
   ok(await assignOperator(tenant.businessId, tenant.actor, { excavatorId: tenant.excavatorId, operatorId: tenant.operatorId }));
+  // Each case is its own job: whatever an earlier one left open is out of the way.
+  await db.operatorWorkRequest.updateMany({ where: { businessId: tenant.businessId, status: { in: ["ACTIVE", "PENDING"] } }, data: { status: "REJECTED" } });
+  await setMeter(tenant.excavatorId, readings.start);
   const started = ok(
     await startOperatorWork(tenant.businessId, tenant.operatorId, actor, { startDate: "2026-10-01", startHourMeter: readings.start, siteName: "Alpha Site", attachment: "Bucket" }),
   );
@@ -98,6 +101,7 @@ describe("operator start / end / edit", () => {
 
   it("start audits the request, flips the machine to WORKING and bumps its version", async () => {
     await assignOperator(t.businessId, t.actor, { excavatorId: t.excavatorId, operatorId: t.operatorId });
+    await setMeter(t.excavatorId, 200.13);
     const before = await db.excavator.findUniqueOrThrow({ where: { id: t.excavatorId } });
 
     const { request } = ok(await startOperatorWork(t.businessId, t.operatorId, operator, { startDate: "2026-10-01", startHourMeter: 200.126, attachment: "Breaker" }));
@@ -139,6 +143,7 @@ describe("operator start / end / edit", () => {
 
   it("end moves ACTIVE -> PENDING with before/after audit, and rejects an end reading <= start", async () => {
     await assignOperator(t.businessId, t.actor, { excavatorId: t.excavatorId, operatorId: t.operatorId });
+    await setMeter(t.excavatorId, 300);
     const { request } = ok(await startOperatorWork(t.businessId, t.operatorId, operator, { startDate: "2026-10-01", attachment: "Bucket", startHourMeter: 300 }));
 
     const tooLow = await endOperatorWork(t.businessId, t.operatorId, operator, { requestId: request.id, endHourMeter: 300 });
@@ -155,6 +160,7 @@ describe("operator start / end / edit", () => {
 
   it("an operator can only end their own request, in their own business", async () => {
     await assignOperator(t.businessId, t.actor, { excavatorId: t.excavatorId, operatorId: t.operatorId });
+    await setMeter(t.excavatorId, 400);
     const { request } = ok(await startOperatorWork(t.businessId, t.operatorId, operator, { startDate: "2026-10-01", attachment: "Bucket", startHourMeter: 400 }));
     const second = await db.operator.create({ data: { businessId: t.businessId, name: "Other Driver", mobile: "9666666666" } });
     const wrongOperator = await endOperatorWork(t.businessId, second.id, { type: "OPERATOR", id: second.id, name: "x" }, { requestId: request.id, endHourMeter: 410 });
@@ -164,24 +170,25 @@ describe("operator start / end / edit", () => {
     expect((await db.operatorWorkRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe("ACTIVE");
   });
 
-  it("edit corrects an ACTIVE start reading (re-syncing the machine) and a PENDING pair of readings, each audited", async () => {
+  it("edit keeps the start reading, corrects a PENDING ending, and audits both", async () => {
     await assignOperator(t.businessId, t.actor, { excavatorId: t.excavatorId, operatorId: t.operatorId });
+    await setMeter(t.excavatorId, 500);
     const { request } = ok(await startOperatorWork(t.businessId, t.operatorId, operator, { startDate: "2026-10-01", attachment: "Bucket", startHourMeter: 500 }));
+    const edit = (over: { startHourMeter: number; endHourMeter?: number; siteName?: string }) =>
+      editOperatorWorkRequest(t.businessId, t.operatorId, operator, { requestId: request.id, attachment: "Bucket", ...over });
 
-    const fixedStart = ok(await editOperatorWorkRequest(t.businessId, t.operatorId, operator, { requestId: request.id, attachment: "Bucket", startHourMeter: 501, siteName: "Beta" }));
-    expect(fixedStart.request).toMatchObject({ startHourMeter: 501, siteName: "Beta", status: "ACTIVE" });
-    expect((await db.excavator.findUniqueOrThrow({ where: { id: t.excavatorId } })).currentHourMeter).toBe(501);
+    expect(await edit({ startHourMeter: 501 })).toMatchObject({ code: "VALIDATION_FAILED", error: expect.stringContaining("can't be changed") });
+    expect(ok(await edit({ startHourMeter: 500, siteName: "Beta" })).request).toMatchObject({ startHourMeter: 500, siteName: "Beta", status: "ACTIVE" });
 
     ok(await endOperatorWork(t.businessId, t.operatorId, operator, { requestId: request.id, endHourMeter: 510 }));
-    const missingEnd = await editOperatorWorkRequest(t.businessId, t.operatorId, operator, { requestId: request.id, attachment: "Bucket", startHourMeter: 501 });
-    expect(missingEnd).toMatchObject({ code: "VALIDATION_FAILED" });
-    const fixedBoth = ok(await editOperatorWorkRequest(t.businessId, t.operatorId, operator, { requestId: request.id, attachment: "Bucket", startHourMeter: 502, endHourMeter: 511 }));
-    expect(fixedBoth.request).toMatchObject({ startHourMeter: 502, endHourMeter: 511, status: "PENDING" });
+    expect(await edit({ startHourMeter: 500 })).toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(await edit({ startHourMeter: 502, endHourMeter: 511 })).toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(ok(await edit({ startHourMeter: 500, endHourMeter: 511 })).request).toMatchObject({ startHourMeter: 500, endHourMeter: 511, status: "PENDING" });
 
     const edits = (await auditFor(t, request.id)).filter((a) => a.action === "operator.workRequest.edit");
     expect(edits).toHaveLength(2);
-    expect(edits[1]!.before).toMatchObject({ startHourMeter: 501, endHourMeter: 510 });
-    expect(edits[1]!.after).toMatchObject({ startHourMeter: 502, endHourMeter: 511 });
+    expect(edits[1]!.before).toMatchObject({ endHourMeter: 510 });
+    expect(edits[1]!.after).toMatchObject({ endHourMeter: 511 });
   });
 });
 

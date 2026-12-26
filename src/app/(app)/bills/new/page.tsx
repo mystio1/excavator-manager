@@ -1,5 +1,6 @@
 "use client";
 
+import type { PaymentQrOptions } from "@/components/bill/qr-choice";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import useSWR from "swr";
@@ -11,11 +12,12 @@ import { NativeSelect } from "@/components/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/bill/editor/form-parts";
+import { isInterState } from "@/lib/indian-states";
 import { GenerateBillForm } from "./generate-bill-form";
 import { sitesForCustomer, type SiteOption } from "@/components/bill/site-defaults";
 import Loading from "../../loading";
 
-type CustomerOption = { id: string; name: string; companyName: string | null };
+type CustomerOption = { id: string; name: string; companyName: string | null; state?: string | null };
 type ExcavatorOption = { id: string; name: string; machineNumber: string | null };
 type Session = {
   id: string;
@@ -29,6 +31,10 @@ type Session = {
   startDate: string;
   endDate: string;
   totalHours: number;
+  workedHours: number | null;
+  overtimeHours: number;
+  signed: boolean;
+  machineRates: Record<string, number>;
   dieselLiters: number;
 };
 type BankAccount = { id: string; label: string; isDefaultForGst: boolean; isDefaultForNonGst: boolean };
@@ -37,7 +43,9 @@ type BaseData = { customers: CustomerOption[]; sites: SiteOption[]; excavators: 
 type FullData = BaseData & {
   sessions: Session[];
   bankAccounts: BankAccount[];
+  paymentQr: PaymentQrOptions;
   businessGstNumber: string | null;
+  businessState?: string | null;
   nextNonGstNumber: string;
   taxes: TaxOption[];
   customerName: string;
@@ -195,9 +203,11 @@ export default function NewBillPage() {
           key={JSON.stringify(full.sessions.map((s) => s.id))}
           sessions={full.sessions}
           bankAccounts={full.bankAccounts}
+          paymentQr={full.paymentQr}
           businessGstNumber={full.businessGstNumber}
           nextNonGstNumber={full.nextNonGstNumber}
           taxes={full.taxes}
+          interState={isInterState(full.businessState, customers.find((c) => c.id === customerId)?.state)}
         />
       </div>
     </div>

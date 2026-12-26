@@ -51,10 +51,10 @@ export const CHECKS = [
   {
     id: "bill-subtotal-equals-items",
     severity: "error",
-    title: "A normal bill's subtotal equals the sum of its line amounts",
+    title: "A normal bill's subtotal equals the sum of its line amounts and other items",
     sql: `SELECT b.id FROM "Bill" b
           WHERE NOT b."isDirect"
-            AND b."subtotal" <> COALESCE((SELECT SUM(i."amount") FROM "BillItem" i WHERE i."billId" = b.id), 0)
+            AND b."subtotal" <> COALESCE((SELECT SUM(i."amount") FROM "BillItem" i WHERE i."billId" = b.id), 0) + b."customTotal"
             AND ${SCOPE("b")}`,
   },
   {
@@ -67,10 +67,28 @@ export const CHECKS = [
   {
     id: "bill-total-formula",
     severity: "error",
-    title: "totalAmount = taxable amount + GST - diesel advance - deducted charges",
+    title: "totalAmount = taxable amount + GST - diesel advance - deducted charges + round off",
     sql: `SELECT b.id FROM "Bill" b
-          WHERE b."totalAmount" <> ${TAXABLE} + ${TAX} - COALESCE(b."dieselAdvance", 0) - ${DEDUCTED}
+          WHERE b."totalAmount" <> ${TAXABLE} + ${TAX} - COALESCE(b."dieselAdvance", 0) - ${DEDUCTED} + b."roundOff"
             AND ${SCOPE("b")}`,
+  },
+  {
+    id: "bill-custom-total",
+    severity: "error",
+    title: "customTotal equals the sum of the other items, each quantity x rate",
+    sql: `SELECT b.id FROM "Bill" b
+          WHERE b."customTotal" <> (SELECT COALESCE(SUM(ROUND((x->>'qty')::numeric * (x->>'rate')::numeric, 2)), 0)
+              FROM jsonb_array_elements(CASE WHEN jsonb_typeof(b."customItems") = 'array' THEN b."customItems" ELSE '[]'::jsonb END) x)
+            AND ${SCOPE("b")}`,
+  },
+  {
+    id: "bill-lifecycle",
+    severity: "error",
+    title: "Only issued bills have payments, and a cancelled bill holds no work records",
+    sql: `SELECT b.id FROM "Bill" b
+          WHERE ${SCOPE("b")} AND (
+            (b.lifecycle <> 'ISSUED' AND EXISTS (SELECT 1 FROM "Payment" p WHERE p."billId" = b.id))
+            OR (b.lifecycle = 'CANCELLED' AND EXISTS (SELECT 1 FROM "BillItem" i WHERE i."billId" = b.id AND i."workSessionId" IS NOT NULL)))`,
   },
   {
     id: "direct-bill-subtotal",

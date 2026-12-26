@@ -2,7 +2,7 @@ import { requireBusinessApi } from "@/lib/api-auth";
 import { listCustomerOptions } from "@/lib/services/customers";
 import { listSiteOptions } from "@/lib/services/sites";
 import { listExcavatorOptions } from "@/lib/services/excavators";
-import { listBankAccounts, getBusinessSettings } from "@/lib/services/settings";
+import { getBusinessSettings, listBankAccounts, paymentQrOptions } from "@/lib/services/settings";
 import { previewNextNonGstBillNumber } from "@/lib/services/bills";
 import { listTaxOptions } from "@/lib/services/taxes";
 import { json, withApi } from "@/lib/with-api";
@@ -30,6 +30,8 @@ export const GET = withApi("bills.new-summary-form", async () => {
     excavators,
     bankAccounts,
     businessGstNumber: business.gstNumber,
+    businessState: business.state,
+    paymentQr: paymentQrOptions(business),
     nextNonGstNumber,
     taxes,
   });

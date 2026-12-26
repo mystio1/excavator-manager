@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { StartReadingInput } from "@/components/start-reading";
 import { AttachmentPicker } from "@/components/attachment-picker";
 import { todayLocal } from "@/lib/utils/dates";
 import { ot, otMsg, type OperatorLang } from "@/lib/i18n/operator";
@@ -63,7 +64,13 @@ export function StartWorkDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) void mutate("/api/operator/home");
+        setOpen(next);
+      }}
+    >
       <DialogTrigger render={<Button size="lg" className="h-12 w-full text-base" />}>
         <Play className="size-5" />
         {t("startWork.trigger")}
@@ -77,18 +84,8 @@ export function StartWorkDialog({
             <Label htmlFor="startHourMeter" className="text-base">
               {t("startWork.startingHourMeter")}
             </Label>
-            <Input
-              key={currentHourMeter}
-              id="startHourMeter"
-              name="startHourMeter"
-              type="number"
-              step="0.1"
-              min="0"
-              defaultValue={currentHourMeter}
-              required
-              className="h-12 text-base"
-              autoFocus
-            />
+            <StartReadingInput id="startHourMeter" name="startHourMeter" locked value={currentHourMeter} required />
+            <p className="text-sm text-muted-foreground">{t("reading.follows")}</p>
           </div>
 
           <div className="flex flex-col gap-2">

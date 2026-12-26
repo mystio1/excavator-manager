@@ -1,6 +1,7 @@
 import { hiresFor, hireTotal } from "./monthly";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { LIVE_BILL } from "@/lib/services/billLifecycle";
 import { ApiHttpError } from "@/lib/api-error";
 import { dec, round2 } from "@/lib/money";
 import { BILL_PAID_FRACTION_SQL, getCustomerBillTotals, type BillTotals } from "@/lib/services/financials";
@@ -165,6 +166,8 @@ export function entriesCte(scope: Scope): Prisma.Sql {
       LEFT JOIN "MonthlyHire" mh ON mh."excavatorId" = e."excavatorId" AND mh."businessId" = ${b}
         AND e.date::date BETWEEN mh.start AND COALESCE(mh."end", 'infinity'::date)
       LEFT JOIN "BillItem" bi ON bi."workSessionId" = e."sessionId"
+        -- a draft is not money yet: its work still counts as unbilled
+        AND EXISTS (SELECT 1 FROM "Bill" live WHERE live.id = bi."billId" AND live.lifecycle = 'ISSUED')
       LEFT JOIN "Bill" bl ON bl.id = bi."billId" AND bl."businessId" = ${b}
       LEFT JOIN LATERAL (
         SELECT h.id, h."bucketRate", h."breakerRate"
@@ -365,14 +368,14 @@ export async function getMachineEarnings(businessId: string, period: EarningsPer
       FROM val WHERE date >= ${from}::timestamp AND date < ${until}::timestamp
       GROUP BY 1, 2`),
     db.bill.findMany({
-      where: { businessId, isDirect: true, excavatorId: { not: null }, billDate: { gte: from, lt: until } },
+      where: { businessId, ...LIVE_BILL, isDirect: true, excavatorId: { not: null }, billDate: { gte: from, lt: until } },
       select: { excavatorId: true, totalAmount: true, billDate: true },
     }),
     getMissingRateSites(businessId, { from, until }),
     // Summary-bill rows are not tied to logged work, so the entry engine never sees them:
     // count them for their machine on the bill date.
     db.billItem.findMany({
-      where: { workSessionId: null, bill: { businessId, isDirect: false, billDate: { gte: from, lt: until } } },
+      where: { workSessionId: null, bill: { businessId, ...LIVE_BILL, isDirect: false, billDate: { gte: from, lt: until } } },
       select: { excavatorId: true, amount: true, hours: true, bill: { select: { billDate: true } } },
     }),
     hiresFor(businessId),

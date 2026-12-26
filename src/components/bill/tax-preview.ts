@@ -4,6 +4,7 @@
  * again from the tax ids; tests/unit/money-property.test.ts checks they agree.
  */
 import { MIXED_TAX_MESSAGE, NEGATIVE_TAX_MESSAGE, NO_TAX, mixesStates, type TaxLine, type TaxOption, type TaxSnapshot } from "@/lib/tax";
+import { taxForStates } from "@/lib/indian-states";
 import { fromPaise, gstTaxPaise } from "./money-preview";
 
 /** An amount and the dropdown value of its tax ("" = nothing chosen yet). */
@@ -16,9 +17,11 @@ export type TaxPreview = {
   problem: string | null;
 };
 
-export function previewTax(billType: string, parts: TaxedPart[], taxes: TaxOption[]): TaxPreview {
+/** `interState`: the customer is in another state (IGST) or the same one (CGST + SGST); null = not
+ * known, so the chosen tax is used as it is. The server decides the same way. */
+export function previewTax(billType: string, parts: TaxedPart[], taxes: TaxOption[], interState: boolean | null = null): TaxPreview {
   if (billType !== "GST") return { taxPaise: 0, lines: [], problem: null };
-  const byValue = new Map(taxes.map((t) => [t.value, t]));
+  const byValue = new Map(taxes.map((t) => [t.value, { ...taxForStates(t, interState), value: t.value }]));
   const groups = new Map<string, number>();
   for (const p of parts) if (byValue.has(p.taxId)) groups.set(p.taxId, (groups.get(p.taxId) ?? 0) + p.paise);
 

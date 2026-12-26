@@ -26,6 +26,7 @@ import { POST as startWorkPOST } from "@/app/api/excavators/[id]/start-work/rout
 import { POST as stopWorkPOST } from "@/app/api/excavators/[id]/stop-work/route";
 import { POST as dailyLogPOST } from "@/app/api/excavators/[id]/daily-logs/route";
 import { POST as serviceRecordPOST } from "@/app/api/excavators/[id]/service-records/route";
+import { PATCH as serviceRecordPATCH } from "@/app/api/excavators/[id]/service-records/[recordId]/route";
 import { POST as assignPOST, DELETE as assignDELETE } from "@/app/api/excavators/[id]/assign-operator/route";
 import { PATCH as logPATCH, DELETE as logDELETE } from "@/app/api/daily-logs/[logId]/route";
 import { POST as logApprovePOST } from "@/app/api/daily-logs/[logId]/approve/route";
@@ -54,6 +55,19 @@ import { PATCH as siteRatesPATCH } from "@/app/api/sites/[id]/rates/route";
 import { GET as siteAnalysisDetailGET } from "@/app/api/sites/[id]/analysis/route";
 import { GET as siteDailyGET } from "@/app/api/sites/[id]/daily/route";
 import { GET as siteDieselGET } from "@/app/api/sites/[id]/diesel/route";
+import { PATCH as brandingPATCH } from "@/app/api/bills/[id]/branding/route";
+import { POST as issuePOST } from "@/app/api/bills/[id]/issue/route";
+import { POST as cancelPOST } from "@/app/api/bills/[id]/cancel/route";
+import { GET as quoteGET, PATCH as quotePATCH, DELETE as quoteDELETE } from "@/app/api/quotations/[id]/route";
+import { POST as quoteStatusPOST } from "@/app/api/quotations/[id]/status/route";
+import { POST as quoteConvertPOST } from "@/app/api/quotations/[id]/convert/route";
+import { GET as slipGET, PATCH as slipPATCH } from "@/app/api/work-sessions/[id]/slip/route";
+import { POST as signPOST, DELETE as signDELETE } from "@/app/api/work-sessions/[id]/signature/route";
+import { POST as photoPOST } from "@/app/api/work-sessions/[id]/photos/route";
+import { DELETE as photoDELETE } from "@/app/api/work-sessions/[id]/photos/[photoId]/route";
+import { GET as quotesListGET } from "@/app/api/quotations/route";
+import { createQuotation } from "@/lib/services/quotations";
+import { quotationSchema } from "@/lib/validation/quotation";
 
 import { GET as billsListGET } from "@/app/api/bills/route";
 import { GET as customersListGET } from "@/app/api/customers/route";
@@ -84,6 +98,8 @@ let A: TestTenant;
 let B: TestTenant;
 const marker = randomUUID().slice(0, 8).toUpperCase();
 const ids = {} as Record<string, string>;
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const QUOTE = { date: "2026-10-04", items: [{ description: "Digging", qty: 1, unit: "day", rate: 100 }] };
 
 beforeAll(async () => {
   [A, B] = [await createTenant("xt-a"), await createTenant("xt-b")];
@@ -126,6 +142,7 @@ beforeAll(async () => {
     await db.excavatorExpense.create({ data: { businessId: A.businessId, excavatorId: A.excavatorId, date: new Date("2026-10-01"), type: "DIESEL", amount: "4500.00" } })
   ).id;
   ids.serviceItemId = (await db.serviceItem.create({ data: { businessId: A.businessId, name: `ACOMP-${marker}`, category: "Other" } })).id;
+  ids.serviceRecordId = (await db.serviceRecord.create({ data: { businessId: A.businessId, excavatorId: A.excavatorId, serviceDate: new Date(day), hourMeterAtService: 1 } })).id;
   ids.workRequestId = (
     await db.operatorWorkRequest.create({
       data: { businessId: A.businessId, excavatorId: A.excavatorId, operatorId: A.operatorId, startDate: new Date(), startHourMeter: 0, endDate: new Date(), endHourMeter: 5, status: "PENDING" },
@@ -146,6 +163,10 @@ beforeAll(async () => {
       data: { businessId: A.businessId, operatorId: A.operatorId, startDate: new Date("2026-08-27"), endDate: new Date("2026-09-13"), type: "UNPAID" },
     })
   ).id;
+  const quote = await createQuotation(A.businessId, A.actor, quotationSchema.parse({ ...QUOTE, customerId: A.customerId, siteName: `AQUOTE-${marker}` }));
+  if ("error" in quote) throw new Error(quote.error);
+  ids.quoteId = quote.id;
+  ids.photoId = (await db.workAttachment.create({ data: { businessId: A.businessId, workSessionId: ids.sessionId, kind: "PHOTO", dataUrl: PNG } })).id;
 }, 180_000);
 
 afterAll(async () => {
@@ -174,6 +195,23 @@ const WRITES_AND_READS = (): Case[] => [
   c("POST payment", () => payPOST(req("POST", "/x", { body: { amount: 1, date: day } }), ctx({ id: ids.billId }))),
   c("PATCH payment", () => payPATCH(req("PATCH", "/x", { body: { amount: 1, date: day } }), ctx({ id: ids.billId, paymentId: ids.paymentId }))),
   c("DELETE payment", () => payDELETE(req("DELETE", "/x"), ctx({ id: ids.billId, paymentId: ids.paymentId }))),
+  c("PATCH bill branding", () => brandingPATCH(req("PATCH", "/x", { body: { branding: { themeId: "ledger" }, allFuture: true } }), ctx({ id: ids.billId }))),
+  c("POST issue bill", () => issuePOST(req("POST", "/x", { body: {} }), ctx({ id: ids.billId }))),
+  c("POST cancel bill", () => cancelPOST(req("POST", "/x", { body: { reason: "hijack" } }), ctx({ id: ids.billId }))),
+  // ---- quotations
+  c("GET quotation", () => quoteGET(req("GET", "/x"), ctx({ id: ids.quoteId }))),
+  c("PATCH quotation", () => quotePATCH(req("PATCH", "/x", { body: { ...QUOTE, customerId: B.customerId } }), ctx({ id: ids.quoteId }))),
+  c("DELETE quotation", () => quoteDELETE(req("DELETE", "/x"), ctx({ id: ids.quoteId }))),
+  c("POST quotation status", () => quoteStatusPOST(req("POST", "/x", { body: { status: "SENT" } }), ctx({ id: ids.quoteId }))),
+  c("POST convert quotation", () => quoteConvertPOST(req("POST", "/x", { body: { billDate: day } }), ctx({ id: ids.quoteId }))),
+  // ---- work slips
+  c("GET work slip", () => slipGET(req("GET", "/x"), ctx({ id: ids.sessionId }))),
+  c("PATCH work slip", () => slipPATCH(req("PATCH", "/x", { body: { overtimeHours: 1 } }), ctx({ id: ids.sessionId }))),
+  c("POST signature", () => signPOST(req("POST", "/x", { body: { signedBy: "Evil", imageUrl: PNG } }), ctx({ id: ids.sessionId }))),
+  c("DELETE signature", () => signDELETE(req("DELETE", "/x"), ctx({ id: ids.sessionId }))),
+  c("POST work photo", () => photoPOST(req("POST", "/x", { body: { imageUrl: PNG } }), ctx({ id: ids.sessionId }))),
+  c("DELETE work photo", () => photoDELETE(req("DELETE", "/x"), ctx({ id: ids.sessionId, photoId: ids.photoId }))),
+  c("DELETE expense", () => expenseDELETE(req("DELETE", "/x"), ctx({ id: ids.expenseId }))),
   // ---- customers
   c("GET customer detail", () => customerDetailGET(req("GET", `/x?id=${A.customerId}`), undefined)),
   c("PATCH customer", () => customerPATCH(req("PATCH", "/x", { body: { name: "Hijack", mobile: "9999999999" } }), ctx({ id: A.customerId }))),
@@ -196,6 +234,13 @@ const WRITES_AND_READS = (): Case[] => [
   c("POST daily log", () => dailyLogPOST(req("POST", "/x", { body: { workSessionId: ids.sessionId, date: day, startHourMeter: 1, endHourMeter: 3 } }), ctx({ id: A.excavatorId }))),
   c("POST service record", () =>
     serviceRecordPOST(req("POST", "/x", { body: { serviceDate: day, hourMeterAtService: 1, items: [{ serviceItemId: ids.serviceItemId, action: "Serviced" }] } }), ctx({ id: A.excavatorId })),
+  ),
+  // B's own machine with A's record, and A's machine with A's record.
+  c("PATCH service record", () =>
+    serviceRecordPATCH(req("PATCH", "/x", { body: { serviceDate: day, hourMeterAtService: 1, items: [] } }), ctx({ id: B.excavatorId, recordId: ids.serviceRecordId })),
+  ),
+  c("PATCH service record of A's machine", () =>
+    serviceRecordPATCH(req("PATCH", "/x", { body: { serviceDate: day, hourMeterAtService: 1, items: [] } }), ctx({ id: A.excavatorId, recordId: ids.serviceRecordId })),
   ),
   c("POST assign operator", () => assignPOST(req("POST", "/x", { body: { operatorId: B.operatorId } }), ctx({ id: A.excavatorId }))),
   c("DELETE assign operator", () => assignDELETE(req("DELETE", "/x"), ctx({ id: A.excavatorId }))),
@@ -221,8 +266,6 @@ const WRITES_AND_READS = (): Case[] => [
     bankPATCH(req("PATCH", "/x", { body: { label: "Hijack", accountHolderName: "H", accountNumber: "9", ifsc: "H", bankName: "H" } }), ctx({ id: ids.bankId })),
   ),
   c("DELETE bank account", () => bankDELETE(req("DELETE", "/x"), ctx({ id: ids.bankId }))),
-  // ---- expenses
-  c("DELETE expense", () => expenseDELETE(req("DELETE", "/x"), ctx({ id: ids.expenseId }))),
   c("PATCH tax", () => taxPATCH(req("PATCH", "/x", { body: { isActive: false } }), ctx({ id: taxOf(A, "gst-18") }))),
   // ---- approvals
   c("POST approve work request", () =>
@@ -251,7 +294,7 @@ const WRITES_AND_READS = (): Case[] => [
 ];
 
 async function snapshotA() {
-  const [bill, payment, customer, operator, excavator, session, log, tx, bank, wr, join, reading] = await Promise.all([
+  const [bill, payment, customer, operator, excavator, session, log, tx, bank, wr, join, reading, quote, files, expense] = await Promise.all([
     db.bill.findUnique({ where: { id: ids.billId } }),
     db.payment.findUnique({ where: { id: ids.paymentId } }),
     db.customer.findUnique({ where: { id: A.customerId } }),
@@ -264,6 +307,9 @@ async function snapshotA() {
     db.operatorWorkRequest.findUnique({ where: { id: ids.workRequestId } }),
     db.operatorJoinRequest.findUnique({ where: { id: ids.joinRequestId } }),
     db.monthlyReading.findUnique({ where: { id: ids.readingId } }),
+    db.quotation.findUnique({ where: { id: ids.quoteId } }),
+    db.workAttachment.findMany({ where: { businessId: A.businessId }, orderBy: { id: "asc" } }),
+    db.excavatorExpense.findUnique({ where: { id: ids.expenseId } }),
   ]);
   const counts = {
     bills: await db.bill.count({ where: { businessId: A.businessId } }),
@@ -273,7 +319,7 @@ async function snapshotA() {
     expenses: await db.excavatorExpense.count({ where: { businessId: A.businessId } }),
     audit: await db.auditLog.count({ where: { businessId: A.businessId } }),
   };
-  return JSON.stringify({ bill, payment, customer, operator, excavator, session, log, tx, bank, wr, join, reading, counts });
+  return JSON.stringify({ bill, payment, customer, operator, excavator, session, log, tx, bank, wr, join, reading, quote, files, expense, counts });
 }
 
 describe("tenant B cannot reach tenant A through ANY id-addressed endpoint", () => {
@@ -328,6 +374,7 @@ describe("lists, search, dashboard and option feeds never leak tenant A to tenan
   const listCalls: [string, () => Promise<Response>][] = [
     ["GET /api/bills", () => billsListGET(req("GET", "/x"), undefined)],
     ["GET /api/bills?q=ABILL", () => billsListGET(req("GET", `/x?q=${marker}&limit=50`), undefined)],
+    ["GET /api/quotations", () => quotesListGET(req("GET", "/x"), undefined)],
     ["GET /api/customers", () => customersListGET(req("GET", "/x"), undefined)],
     ["GET /api/operators", () => operatorsListGET(req("GET", "/x"), undefined)],
     ["GET /api/excavators", () => excavatorsListGET(req("GET", "/x"), undefined)],

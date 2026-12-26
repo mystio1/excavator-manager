@@ -22,7 +22,9 @@ import { fromPaise, lineAmountPaise, toPaise } from "@/components/bill/money-pre
 import { useIdempotencyKey } from "@/components/bill/use-idempotency-key";
 import { CheckboxField, DEDUCT_DEFAULTS, DeductCheckbox, Field } from "@/components/bill/editor/form-parts";
 import { DieselDeduction } from "@/components/bill/editor/diesel-fields";
+import { DueAndRounding, roundPaise } from "@/components/bill/bill-extras";
 import { SubmitBar } from "@/components/bill/editor/submit-bar";
+import { QrChoice, qrDefault, type PaymentQrOptions } from "@/components/bill/qr-choice";
 import { BillPreviewDialog } from "@/components/bill/bill-preview-dialog";
 import { sitesForCustomer, type SiteOption } from "@/components/bill/site-defaults";
 
@@ -45,18 +47,22 @@ export function GenerateDirectBillForm({
   excavators,
   sites = [],
   bankAccounts,
+  paymentQr,
   businessGstNumber,
   nextNonGstNumber,
   taxes,
+  interState,
 }: {
   customerId: string;
   excavators: Excavator[];
   /** The customer's sites; the first (ongoing) one's saved rates pre-fill Bucket / Breaker. */
   sites?: SiteOption[];
   bankAccounts: BankAccount[];
+  paymentQr: PaymentQrOptions;
   businessGstNumber: string | null;
   nextNonGstNumber: string;
   taxes: TaxOption[];
+  interState: boolean | null;
 }) {
   const router = useRouter();
   // One key per submission: a retry after a timeout re-sends it, so the server
@@ -138,6 +144,11 @@ export function GenerateDirectBillForm({
   const [taxId, setTaxId] = useState(() => defaultTaxId(taxes));
   const [manualNonGstNumber, setManualNonGstNumber] = useState(false);
   const [showCustomerPhone, setShowCustomerPhone] = useState(true);
+  const [dueDate, setDueDate] = useState("");
+  const [roundToRupee, setRoundToRupee] = useState(false);
+  // Follows Settings for the bill type until the owner ticks or unticks it.
+  const [qrChoice, setQrChoice] = useState<boolean>();
+  const showQr = qrChoice ?? qrDefault(paymentQr, billType);
 
   const defaultBankId =
     bankAccounts.find((b) => (billType === "GST" ? b.isDefaultForGst : b.isDefaultForNonGst))?.id ?? "";
@@ -148,9 +159,9 @@ export function GenerateDirectBillForm({
     const breakerAmount = lineAmountPaise(breakerHours, breakerRate);
     const subtotal = bucketAmount + breakerAmount + otherPaise;
     const taxable = subtotal + (deductTransport ? 0 : toPaise(transportCharges));
-    const { taxPaise: tax, lines: taxLines, problem: taxProblem } = previewTax(billType, [{ taxId, paise: taxable }], taxes);
+    const { taxPaise: tax, lines: taxLines, problem: taxProblem } = previewTax(billType, [{ taxId, paise: taxable }], taxes, interState);
     const dieselAdvance = deductDiesel ? lineAmountPaise(dieselLiters, dieselPricePerLiter) : 0;
-    const total = taxable + tax - dieselAdvance - (deductTransport ? toPaise(transportCharges) : 0);
+    const { total, roundOff } = roundPaise(taxable + tax - dieselAdvance - (deductTransport ? toPaise(transportCharges) : 0), roundToRupee);
     return {
       bucketAmount: fromPaise(bucketAmount),
       breakerAmount: fromPaise(breakerAmount),
@@ -159,6 +170,7 @@ export function GenerateDirectBillForm({
       taxLines,
       taxProblem,
       dieselAdvance: fromPaise(dieselAdvance),
+      roundOff: fromPaise(roundOff),
       total: fromPaise(total),
     };
   })();
@@ -174,8 +186,15 @@ export function GenerateDirectBillForm({
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
+    await save(e.currentTarget, false);
+  }
+
+  async function save(form: HTMLFormElement, draft: boolean) {
+    const fd = new FormData(form);
     await run({
+      draft: draft || undefined,
+      dueDate: dueDate || undefined,
+      roundToRupee,
       customerId,
       excavatorId: fd.get("excavatorId"),
       billDate: fd.get("billDate"),
@@ -198,6 +217,7 @@ export function GenerateDirectBillForm({
       taxId: billType === "GST" ? taxIdForServer(taxId) : undefined,
       buyerGstin: fd.get("buyerGstin") || undefined,
       bankAccountId: fd.get("bankAccountId") || undefined,
+      showQr,
       notes: fd.get("notes") || undefined,
       showCustomerPhone,
     });
@@ -432,8 +452,8 @@ export function GenerateDirectBillForm({
             </div>
           ) : (
             <div className="@container flex flex-col gap-4 rounded-xl border border-dashed p-3">
-              <Field label="GST Bill Number">
-                {(id) => <Input id={id} name="billNumber" placeholder="e.g. INV-0012" required className="h-11" />}
+              <Field label="GST Bill Number (Optional)">
+                {(id) => <Input id={id} name="billNumber" placeholder="Given automatically" className="h-11" />}
               </Field>
               <BillTaxFields
                 label="Tax"
@@ -454,6 +474,8 @@ export function GenerateDirectBillForm({
             </div>
           )}
 
+          <DueAndRounding dueDate={dueDate} onDueDate={setDueDate} round={roundToRupee} onRound={setRoundToRupee} />
+
           {bankAccounts.length > 0 && (
             <Field label="Bank Account to Print on Bill">
               {(id) => (
@@ -468,6 +490,8 @@ export function GenerateDirectBillForm({
               )}
             </Field>
           )}
+
+          <QrChoice saved={paymentQr.saved} checked={showQr} onChange={setQrChoice} />
 
           <CheckboxField checked={showCustomerPhone} onChange={setShowCustomerPhone}>
             Show customer&rsquo;s phone number on bill
@@ -525,6 +549,12 @@ export function GenerateDirectBillForm({
                 <dd className="shrink-0 tabular-nums">-{formatCurrency(transportCharges)}</dd>
               </div>
             )}
+            {totals.roundOff !== 0 && (
+              <div className="flex justify-between gap-3 text-muted-foreground">
+                <dt>Round off</dt>
+                <dd className="shrink-0 tabular-nums">{formatCurrency(totals.roundOff)}</dd>
+              </div>
+            )}
             <div className="mt-2 flex justify-between gap-3 border-t pt-2 text-lg font-bold">
               <dt>Total</dt>
               <dd className="tabular-nums">{formatCurrency(totals.total)}</dd>
@@ -536,6 +566,9 @@ export function GenerateDirectBillForm({
       <SubmitBar
         mode="create"
         pending={pending}
+        onSaveDraft={() => {
+          if (formRef.current?.reportValidity()) void save(formRef.current, true);
+        }}
         blocker={blocker}
         error={error}
         total={totals.total}
@@ -553,6 +586,7 @@ export function GenerateDirectBillForm({
         onOpenChange={(open) => !open && setPreview(null)}
         customerId={customerId}
         bankAccountId={preview?.bankAccountId ?? ""}
+        showQr={showQr}
         pending={pending}
         blocker={blocker}
         onGenerate={() => {
@@ -570,6 +604,8 @@ export function GenerateDirectBillForm({
             buyerGstin: preview?.buyerGstin || null,
             items: [],
             subtotal: totals.subtotal,
+            dueDate: dueDate ? day(dueDate) : null,
+            roundOff: totals.roundOff,
             transportCharges,
             deductTransport,
             fuelCharges: 0,

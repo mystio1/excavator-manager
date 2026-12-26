@@ -43,6 +43,7 @@ type Business = {
   name: string;
   createdAt: string;
   frozen: boolean;
+  plan: "free" | "premium";
   purgeAfter: string | null;
   maxOperators: number | null;
   maxBillsPerDay: number | null;
@@ -295,6 +296,7 @@ function BusinessRow({ business, token, onChanged }: { business: Business; token
               <Badge variant="outline" className="font-mono text-xs">
                 Code: {business.code}
               </Badge>
+              {business.plan === "premium" && <Badge className="bg-amber-100 text-xs text-amber-900">Premium</Badge>}
               {business.frozen && (
                 <Badge className="bg-primary text-primary-foreground text-xs">
                   <Snowflake className="size-3" />
@@ -330,6 +332,7 @@ function BusinessRow({ business, token, onChanged }: { business: Business; token
             </p>
           ) : <>
           <ManageLimitsDialog business={business} token={token} onChanged={onChanged} />
+          <PlanDialog business={business} token={token} onChanged={onChanged} />
           <FreezeDialog business={business} token={token} onChanged={onChanged} />
           <AccessAdminDialog business={business} token={token} disabled={business.userCount === 0} />
           <ClearDataDialog business={business} token={token} onChanged={onChanged} />
@@ -394,6 +397,62 @@ function AccessAdminDialog({ business, token, disabled }: { business: Business; 
           </Button>
           <Button onClick={handleAccess} disabled={pending || !reasonOk(reason)}>
             {pending ? "Accessing..." : "Access Admin"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Free or Premium bill looks. There is no payment in the app: support turns Premium on. */
+function PlanDialog({ business, token, onChanged }: { business: Business; token: string; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const next = business.plan === "premium" ? "free" : "premium";
+
+  async function handleConfirm() {
+    setPending(true);
+    setError("");
+    try {
+      await apiFetch("/api/support/plan", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ businessCode: business.code, plan: next, reason: reason.trim() }),
+      });
+      setOpen(false);
+      setReason("");
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change the plan");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger render={<Button size="sm" variant="outline" />}>{next === "premium" ? "Make Premium" : "Make Free"}</DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {next === "premium" ? "Turn on Premium" : "Go back to Free"} for {business.name}?
+          </DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          {next === "premium"
+            ? "All 15 bill themes, custom colours and the other Premium options become available."
+            : "New bills use the free options. Bills already issued keep their look."}
+        </p>
+        <ReasonField id="plan-reason" value={reason} onChange={setReason} disabled={pending} />
+        {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => setOpen(false)} disabled={pending}>
+            Cancel
+          </Button>
+          <Button onClick={handleConfirm} disabled={pending || !reasonOk(reason)}>
+            {pending ? "Please wait..." : next === "premium" ? "Turn on Premium" : "Make Free"}
           </Button>
         </DialogFooter>
       </DialogContent>

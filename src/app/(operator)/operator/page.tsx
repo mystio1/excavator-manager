@@ -21,6 +21,8 @@ import { OperatorLanguageSwitcher } from "../operator-language-switcher";
 type DailyLog = {
   id: string;
   date: Date;
+  startHourMeter: number | null;
+  endHourMeter: number | null;
   hoursWorked: number;
   status: string;
   /** "ADMIN" when the owner entered the reading, "OPERATOR" when this operator did. */
@@ -57,6 +59,7 @@ type Excavator = {
 };
 type ActiveSession = {
   id: string;
+  startHourMeter: number;
   customer: { name: string };
   site: { name: string };
   dailyLogs: DailyLog[];
@@ -67,8 +70,8 @@ type HomeData = {
   activeSession: ActiveSession | null;
   openRequests: WorkRequest[];
   recentRequests: WorkRequest[];
-  /** End meter from the most recent non-rejected daily log (pending included).
-   * Use this as the default start reading for a new daily log submission. */
+  /** Where the operator's next job starts: the machine's last ending reading, work waiting
+   * for approval included. */
   latestEndMeter: number;
   /** The month-end reading a monthly hire is waiting for. */
   monthlyReading?: DueReading | null;
@@ -140,7 +143,7 @@ export default function OperatorHomePage() {
         </Card>
 
         {monthlyReading && <MonthlyReadingCard due={monthlyReading} lang={lang} />}
-        <SubmitReadingDialog workSessionId={activeSession.id} currentHourMeter={latestEndMeter ?? excavator.currentHourMeter} lang={lang} />
+        <SubmitReadingDialog job={activeSession} lang={lang} />
         <DieselOnlyDialog lang={lang} />
 
         <div className="flex flex-col gap-2">
@@ -210,7 +213,7 @@ export default function OperatorHomePage() {
       {!openRequests.some((r) => r.status === "ACTIVE") && (
         <>
           <StartWorkDialog
-            currentHourMeter={excavator.currentHourMeter}
+            currentHourMeter={latestEndMeter}
             currentSiteName={excavator.currentSite?.name ?? null}
             lang={lang}
           />

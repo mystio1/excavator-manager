@@ -22,15 +22,17 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 
+import { StartReadingInput } from "@/components/start-reading";
+import { lastReadingFor } from "@/lib/last-reading";
 import { todayLocal } from "@/lib/utils/dates";
 
+const BLANK = { endHourMeter: "", startTime: "", stopTime: "", breakMinutes: "0" };
+
 export function SubmitReadingDialog({
-  workSessionId,
-  currentHourMeter,
+  job,
   lang,
 }: {
-  workSessionId: string;
-  currentHourMeter: number;
+  job: { id: string; startHourMeter: number; dailyLogs: Parameters<typeof lastReadingFor>[1] };
   lang: OperatorLang;
 }) {
   const { mutate } = useSWRConfig();
@@ -38,16 +40,15 @@ export function SubmitReadingDialog({
   const today = todayLocal();
   const [open, setOpen] = useState(false);
   const [toolError, setToolError] = useState<string | null>(null);
-  const [readings, setReadings] = useState({
-    startHourMeter: String(currentHourMeter),
-    endHourMeter: "",
-    startTime: "",
-    stopTime: "",
-    breakMinutes: "0",
-  });
+  const [typed, setTyped] = useState(BLANK);
+  const [date, setDate] = useState(today);
+  const [typedStart, setTypedStart] = useState<string | null>(null);
+  // Worked out on every render, so it follows a reading saved a moment ago.
+  const last = lastReadingFor(job, job.dailyLogs, date);
+  const readings = { ...typed, startHourMeter: last.exact ? String(last.reading) : (typedStart ?? String(last.reading)) };
   const totalHours = workTotalHours({ mode, ...readings });
-  const onReading = (field: keyof typeof readings) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setReadings((prev) => ({ ...prev, [field]: e.target.value }));
+  const onReading = (field: keyof typeof BLANK) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setTyped((prev) => ({ ...prev, [field]: e.target.value }));
   const { error, pending, run } = useApiForm(async (body: Record<string, unknown>) => {
     await apiFetch("/api/operator/daily-log", { method: "POST", body: JSON.stringify(body) });
   });
@@ -65,7 +66,7 @@ export function SubmitReadingDialog({
     const diesel = fd.get("dieselLiters");
     const remaining = fd.get("remainingDieselLiters");
     const ok = await run({
-      workSessionId,
+      workSessionId: job.id,
       date: fd.get("date"),
       startHourMeter: fd.get("startHourMeter") || undefined,
       endHourMeter: fd.get("endHourMeter") || undefined,
@@ -84,6 +85,13 @@ export function SubmitReadingDialog({
   }
 
   function handleOpen(v: boolean) {
+    if (v) {
+      setTyped(BLANK);
+      setDate(todayLocal());
+      setTypedStart(null);
+      setToolError(null);
+      void mutate("/api/operator/home");
+    }
     setOpen(v);
   }
 
@@ -107,7 +115,7 @@ export function SubmitReadingDialog({
             <Label htmlFor="date" className="text-base">
               {t("submitReading.date")}
             </Label>
-            <Input id="date" name="date" type="date" defaultValue={today} required className="h-12 text-base" />
+            <Input id="date" name="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required className="h-12 text-base" />
           </div>
 
           <div className="flex gap-2 rounded-lg bg-muted p-1">
@@ -141,15 +149,12 @@ export function SubmitReadingDialog({
                 <Label htmlFor="startHourMeter" className="text-base">
                   {t("submitReading.startMeter")}
                 </Label>
-                <Input
+                <StartReadingInput
                   id="startHourMeter"
                   name="startHourMeter"
-                  type="number"
-                  step="0.1"
-                  min="0"
+                  locked={last.exact}
                   value={readings.startHourMeter}
-                  onChange={onReading("startHourMeter")}
-                  className="h-12 text-base"
+                  onChange={(e) => setTypedStart(e.target.value)}
                 />
               </div>
               <div className="flex flex-col gap-2">
@@ -160,13 +165,14 @@ export function SubmitReadingDialog({
                   id="endHourMeter"
                   name="endHourMeter"
                   type="number"
-                  step="0.1"
+                  step="0.01"
                   min="0"
                   value={readings.endHourMeter}
                   onChange={onReading("endHourMeter")}
                   className="h-12 text-base"
                 />
               </div>
+              {last.exact && <p className="col-span-2 -mt-2 text-sm text-muted-foreground">{t("reading.follows")}</p>}
             </div>
           ) : (
             <>

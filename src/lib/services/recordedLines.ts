@@ -31,7 +31,9 @@ export async function getRecordedLinesForBilling(
 ): Promise<RecordedLines> {
   const { from, to } = parseRange(f.from, f.to);
   const where = Prisma.sql`"customerId" = ${f.customerId} AND "excavatorId" IN (${Prisma.join(f.machineIds)})
-    AND date >= ${from}::timestamp AND date <= ${to}::timestamp AND NOT billed`;
+    AND date >= ${from}::timestamp AND date <= ${to}::timestamp AND NOT billed
+    -- work held by a draft bill is spoken for, though it is not billed yet
+    AND NOT EXISTS (SELECT 1 FROM "BillItem" di WHERE di."workSessionId" = val."sessionId")`;
   const overlaps = { fromDate: { lte: to }, toDate: { gte: from } };
   const [lines, diesel, bills] = await Promise.all([
     db.$queryRaw<RecordedLine[]>(Prisma.sql`
@@ -56,6 +58,7 @@ export async function getRecordedLinesForBilling(
       where: {
         businessId,
         customerId: f.customerId,
+        lifecycle: { not: "CANCELLED" },
         ...(f.billId ? { id: { not: f.billId } } : {}),
         OR: [
           { isDirect: true, excavatorId: { in: f.machineIds }, ...overlaps },

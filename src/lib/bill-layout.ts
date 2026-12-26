@@ -1,6 +1,7 @@
 import { format } from "date-fns";
 import type { BillPreviewData } from "@/components/bill/bill-preview";
 import { lineAmountRupees } from "@/components/bill/money-preview";
+import { qtyText, type BillCustomItem } from "@/lib/custom-items";
 import { directTools } from "@/lib/direct-tools";
 import { taxRows } from "@/lib/tax";
 import { amountInWords } from "@/lib/utils/numberToWords";
@@ -46,6 +47,18 @@ export const chargesOf = (b: Omit<Bill, "items">, deducted = false) =>
 
 const joined = (names: (string | null | undefined)[]) => [...new Set(names.filter(Boolean))].join(", ");
 
+/** "5 Dec 2026 · Pune to Satara" for a trip; "" for an item without them. */
+export const customNote = (i: BillCustomItem): string =>
+  [i.date && dmy(new Date(`${i.date}T00:00:00`)), i.from && i.to ? `${i.from} to ${i.to}` : i.from || i.to].filter(Boolean).join(" · ");
+
+/** Says so when the machine's minimum hours raised what is billed. */
+export function minimumNote(items: Bill["items"], tool: string): string {
+  const raised = items.filter((i) => i.workedHours != null && (i.attachment || "Other") === tool);
+  return raised.length
+    ? `Minimum hours applied: worked ${cents(raised.reduce((s, i) => s + i.workedHours!, 0))} hrs, billed ${cents(raised.reduce((s, i) => s + i.hours, 0))} hrs`
+    : "";
+}
+
 /** One machine's work as an overview: a line per tool with its total hours (split only where the
  * rate or the printed tax differs). Day-by-day rows belong to the Daily Summary template. */
 function toolTotals(items: Bill["items"], byTax: boolean) {
@@ -87,13 +100,23 @@ export function billRows(bill: Bill): BillRow[] {
     for (const [machine, items] of machines) {
       rows.push({ sr: "*", text: machine });
       for (const t of toolTotals(items, manyTaxes)) {
-        const note = [manySites && t.sites, manyTaxes && (t.taxName ?? "No tax")].filter(Boolean).join(" · ");
+        const note = [minimumNote(items, t.tool), manySites && t.sites, manyTaxes && (t.taxName ?? "No tax")].filter(Boolean).join(" · ");
         line(`${t.tool} Hours`, t.hours, t.rate, t.amount, note || undefined);
       }
       const from = new Date(Math.min(...items.map((i) => i.fromDate.getTime())));
       const to = new Date(Math.max(...items.map((i) => i.toDate.getTime())));
       rows.push({ sr: ".", text: period(from, to) });
     }
+  }
+  for (const i of bill.customItems ?? []) {
+    rows.push({
+      sr: String(++sr),
+      text: i.description,
+      note: customNote(i) || undefined,
+      hours: qtyText(i.qty, i.unit),
+      rate: billMoney(i.rate),
+      amount: billMoney(i.amount),
+    });
   }
   for (const c of chargesOf(bill)) {
     rows.push({ sr: String(++sr), text: c.label, rate: billMoney(c.amount), amount: billMoney(c.amount) });
@@ -115,12 +138,13 @@ export function billTotalRows(bill: Bill): BillTotalRow[] {
     });
   }
   for (const c of chargesOf(bill, true)) rows.push({ label: `Less: ${c.label}`, value: `- ${billMoney(c.amount)}` });
+  if (bill.roundOff) rows.push({ label: "Round Off", value: `${bill.roundOff < 0 ? "- " : ""}${billMoney(Math.abs(bill.roundOff))}` });
   return rows;
 }
 
 /** Where the work was done; a direct bill has no site, so the customer's address. */
 export const placeOfSupply = (bill: Bill): string =>
-  [...new Set(bill.items.map((i) => i.siteName).filter(Boolean))].join(", ") || bill.customerAddress || "";
+  [...new Set(bill.items.map((i) => i.siteName).filter(Boolean))].join(", ") || bill.siteName || bill.customerAddress || "";
 
 /** "Rupees Thirty One Thousand Four Hundred Eighty Only" */
 export const billWords = (total: number) => `Rupees ${amountInWords(total).replace(" Rupees", "")}`;

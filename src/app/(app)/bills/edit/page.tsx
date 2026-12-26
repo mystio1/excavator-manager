@@ -10,6 +10,8 @@ import { readOtherTools } from "@/lib/direct-tools";
 import { isLegacyGstBill, savedTaxes, valueOfSaved, type TaxLine } from "@/lib/tax";
 import { PageHeader } from "@/components/page-header";
 import { BillEditorForm, type BillFormInitial, type BillFormOptions } from "@/components/bill/bill-editor-form";
+import { customRowsFrom } from "@/components/bill/bill-extras";
+import { readCustomItems } from "@/lib/custom-items";
 import { DEDUCT_DEFAULTS } from "@/components/bill/editor/form-parts";
 import Loading from "../../loading";
 
@@ -35,6 +37,14 @@ export default function EditBillPage() {
 
   if (!options || !detail) return <Loading />;
   const { bill } = detail;
+  if (bill.lifecycle === "CANCELLED") {
+    return (
+      <div>
+        <PageHeader title={bill.billNumber} backHref={`/bills/detail?id=${bill.id}`} />
+        <p className="px-4 md:px-8">This bill is cancelled, so it can&apos;t be changed.</p>
+      </div>
+    );
+  }
 
   // The bill's own taxes, exactly as saved. A GST bill from before the tax list
   // has one percentage for everything.
@@ -52,10 +62,13 @@ export default function EditBillPage() {
     billNumber: bill.billNumber,
     billType: bill.billType === "GST" ? "GST" : "NON_GST",
     savedTaxes: saved,
-    taxId: savedValue(bill.isDirect ? (bill.taxLines as TaxLine[] | null)?.[0] : bill.items[0]?.tax),
+    taxId: savedValue(
+      bill.isDirect ? (bill.taxLines as TaxLine[] | null)?.[0] : (bill.items[0] ?? readCustomItems(bill.customItems)[0])?.tax,
+    ),
     chargesTaxId: bill.chargesTax ? savedValue(bill.chargesTax) : undefined,
     buyerGstin: bill.buyerGstin ?? "",
     bankAccountId: bill.bankAccountId ?? "",
+    showQr: bill.showQr,
     notes: bill.notes ?? "",
     showCustomerPhone: bill.showCustomerPhone,
     transportCharges: bill.transportCharges,
@@ -68,6 +81,11 @@ export default function EditBillPage() {
     bucketCharge: bill.bucketCharge,
     breakerCharge: bill.breakerCharge,
     discount: bill.discount,
+    kind: bill.kind === "TRANSPORT" ? "TRANSPORT" : "EXCAVATOR",
+    siteName: bill.siteName ?? "",
+    dueDate: day(bill.dueDate),
+    roundToRupee: bill.roundToRupee,
+    customRows: customRowsFrom(readCustomItems(bill.customItems), savedValue),
     items: bill.items.map((i) => ({
       id: i.id,
       attachment: i.attachment ?? "",

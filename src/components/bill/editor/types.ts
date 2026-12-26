@@ -2,13 +2,15 @@
 
 import type { TaxLine, TaxOption } from "@/lib/tax";
 import type { DirectTool } from "@/lib/direct-tools";
+import type { CustomRow } from "../bill-extras";
 import type { OtherToolRow } from "../other-tools";
+import type { PaymentQrOptions } from "../qr-choice";
 import type { SiteOption } from "../site-defaults";
 
 export type BillType = "GST" | "NON_GST";
 
 export type BillFormOptions = {
-  customers: { id: string; name: string; companyName: string | null }[];
+  customers: { id: string; name: string; companyName: string | null; state?: string | null }[];
   /** With the customer they belong to and their saved rates (Site Analysis). */
   sites: SiteOption[];
   excavators: {
@@ -18,7 +20,9 @@ export type BillFormOptions = {
     currentSite?: { name: string } | null;
   }[];
   bankAccounts: { id: string; label: string; isDefaultForGst: boolean; isDefaultForNonGst: boolean }[];
+  paymentQr: PaymentQrOptions;
   businessGstNumber: string | null;
+  businessState?: string | null;
   nextNonGstNumber: string;
   /** The taxes a GST bill may use (Settings > GST Tax List). */
   taxes: TaxOption[];
@@ -38,6 +42,7 @@ export type BillFormInitial = {
   chargesTaxId?: string;
   buyerGstin: string;
   bankAccountId: string;
+  showQr: boolean;
   notes: string;
   showCustomerPhone: boolean;
   transportCharges: number;
@@ -52,6 +57,11 @@ export type BillFormInitial = {
   dieselLiters: number;
   dieselPricePerLiter: number;
   deductDiesel: boolean;
+  kind: "EXCAVATOR" | "TRANSPORT";
+  siteName: string;
+  dueDate: string;
+  roundToRupee: boolean;
+  customRows: CustomRow[];
   items: {
     id: string;
     attachment: string;
@@ -119,12 +129,19 @@ export type BillFields = {
   billNumber: string;
   buyerGstin: string;
   bankAccountId: string;
+  /** Print the payment QR code. */
+  showQr: boolean;
   notes: string;
   showCustomerPhone: boolean;
   /** Diesel the customer supplied — deducted from the total, not charged. */
   dieselLiters: string;
   dieselRate: string;
   deductDiesel: boolean;
+  /** Transport bills are made of trips (custom rows) and need no machine rows. */
+  kind: "EXCAVATOR" | "TRANSPORT";
+  siteName: string;
+  dueDate: string;
+  roundToRupee: boolean;
 };
 
 /** Fields that only direct bills have. */
@@ -155,7 +172,10 @@ export type BillTotals = {
   /** Why the tax can't be saved yet, or null. */
   taxProblem: string | null;
   hours: number;
+  /** Items that are not machine hours; part of `subtotal`. */
+  custom: number;
   dieselAdvance: number;
+  roundOff: number;
   total: number;
 };
 

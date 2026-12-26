@@ -8,6 +8,8 @@ import { NativeSelect } from "@/components/native-select";
 import { cn } from "@/lib/utils";
 import { billNumberEntry } from "./bill-math";
 import { CheckboxField, Field } from "./form-parts";
+import { DueAndRounding } from "../bill-extras";
+import { QrChoice } from "../qr-choice";
 import type { BillFields, BillFormOptions, BillType } from "./types";
 
 const BILL_TYPES: { type: BillType; label: string; icon: typeof FileText }[] = [
@@ -27,7 +29,7 @@ export function TaxSection({
   tax,
 }: {
   mode: "create" | "edit";
-  options: Pick<BillFormOptions, "bankAccounts" | "businessGstNumber" | "nextNonGstNumber">;
+  options: Pick<BillFormOptions, "bankAccounts" | "paymentQr" | "businessGstNumber" | "nextNonGstNumber">;
   fields: BillFields;
   onChange: <K extends keyof BillFields>(key: K, value: BillFields[K]) => void;
   onBillTypeChange: (type: BillType) => void;
@@ -81,18 +83,23 @@ export function TaxSection({
         )}
 
         {typedNumber ? (
-          <Field label="Bill Number">
-            {(id) => (
-              <Input
-                id={id}
-                value={fields.billNumber}
-                onChange={(e) => onChange("billNumber", e.target.value)}
-                placeholder={fields.billType === "GST" ? "e.g. INV-0012" : "e.g. NG-0059"}
-                required
-                className="h-11"
-              />
+          <div className="flex flex-col gap-1">
+            <Field label={mode === "create" ? "Bill Number (Optional)" : "Bill Number"}>
+              {(id) => (
+                <Input
+                  id={id}
+                  value={fields.billNumber}
+                  onChange={(e) => onChange("billNumber", e.target.value)}
+                  placeholder={mode === "create" ? "Given automatically" : undefined}
+                  required={mode === "edit"}
+                  className="h-11"
+                />
+              )}
+            </Field>
+            {fields.billNumber.startsWith("DRAFT-") && (
+              <p className="text-xs text-muted-foreground">A draft gets the next bill number when you issue it.</p>
             )}
-          </Field>
+          </div>
         ) : (
           <div className="flex flex-col gap-2">
             <CheckboxField checked={fields.manualNumber} onChange={(v) => onChange("manualNumber", v)}>
@@ -119,6 +126,14 @@ export function TaxSection({
           </div>
         )}
 
+        <DueAndRounding
+          dueDate={fields.dueDate}
+          onDueDate={(v) => onChange("dueDate", v)}
+          round={fields.roundToRupee}
+          onRound={(v) => onChange("roundToRupee", v)}
+          dueHint={mode === "edit" ? "Leave blank for no due date." : undefined}
+        />
+
         {options.bankAccounts.length > 0 && (
           <Field label="Bank Account to Print on Bill">
             {(id) => (
@@ -138,6 +153,8 @@ export function TaxSection({
             )}
           </Field>
         )}
+
+        <QrChoice saved={options.paymentQr.saved} checked={fields.showQr} onChange={(v) => onChange("showQr", v)} />
 
         <CheckboxField checked={fields.showCustomerPhone} onChange={(v) => onChange("showCustomerPhone", v)}>
           Show customer&rsquo;s phone number on bill

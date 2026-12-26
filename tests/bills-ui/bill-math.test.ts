@@ -29,6 +29,7 @@ import type { BillFields, DirectFields, QuickFillParams, Row } from "@/component
 const baseFields: BillFields = {
   customerId: "c1",
   billDate: "2026-10-04",
+  showQr: false,
   transport: "",
   deductTransport: false,
   deductFuel: false,
@@ -49,6 +50,10 @@ const baseFields: BillFields = {
   dieselLiters: "",
   dieselRate: "",
   deductDiesel: true,
+  kind: "EXCAVATOR",
+  siteName: "",
+  dueDate: "",
+  roundToRupee: false,
 };
 
 const option = (value: string, name: string, kind: TaxOption["kind"], rate: number): TaxOption => ({
@@ -146,6 +151,8 @@ describe("computeTotals", () => {
       taxProblem: null,
       hours: 0,
       dieselAdvance: 0,
+      custom: 0,
+      roundOff: 0,
       total: 0,
     });
   });
@@ -346,9 +353,10 @@ describe("submitBlocker", () => {
     expect(submitBlocker({ ...ok, rows: [row({ attachment: "" })] })).toBe(msg);
   });
 
-  it("needs a typed number for GST bills, in edit mode, and for a manual number", () => {
+  it("needs a typed number in edit mode and for a manual number, not for a new GST bill", () => {
     const msg = "Enter the bill number";
-    expect(submitBlocker({ ...ok, fields: { ...baseFields, billType: "GST" } })).toBe(msg);
+    // A new GST bill without a typed number gets the next one of its financial year.
+    expect(submitBlocker({ ...ok, fields: { ...baseFields, billType: "GST" } })).toBeNull();
     expect(submitBlocker({ ...ok, mode: "edit" })).toBe(msg);
     expect(submitBlocker({ ...ok, fields: { ...baseFields, manualNumber: true } })).toBe(msg);
     expect(submitBlocker({ ...ok, fields: { ...baseFields, manualNumber: true, billNumber: "  " } })).toBe(msg);
@@ -379,6 +387,7 @@ describe("buildPayload", () => {
       chargesTaxId: undefined,
       buyerGstin: undefined,
       bankAccountId: "b1",
+      showQr: false,
       notes: "hello",
       showCustomerPhone: true,
       transportCharges: 500,
@@ -417,6 +426,11 @@ describe("buildPayload", () => {
       bucketCharge: 0,
       breakerCharge: 0,
       discount: 10,
+      customItems: [],
+      siteName: "",
+      kind: "EXCAVATOR",
+      roundToRupee: false,
+      dueDate: undefined,
     });
   });
 

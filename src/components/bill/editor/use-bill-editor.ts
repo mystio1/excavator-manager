@@ -5,10 +5,13 @@ import { useRouter } from "next/navigation";
 import { mutate } from "swr";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import { useApiForm } from "@/lib/use-api-form";
+import { isInterState } from "@/lib/indian-states";
+import type { CustomRow } from "../bill-extras";
 import { useIdempotencyKey } from "../use-idempotency-key";
 import { defaultTaxId, optionsForEdit } from "../tax-preview";
 import { fromPaise, toPaise } from "../money-preview";
 import type { RecordedLines } from "@/lib/services/recordedLines";
+import { qrDefault } from "../qr-choice";
 import { siteRateFor, sitesForCustomer } from "../site-defaults";
 import {
   buildPayload,
@@ -115,11 +118,16 @@ export function useBillEditor({
     billNumber: initial?.billNumber ?? "",
     buyerGstin: initial?.buyerGstin ?? "",
     bankAccountId: initial ? initial.bankAccountId : defaultBank("NON_GST"),
+    showQr: initial ? initial.showQr : qrDefault(options.paymentQr, "NON_GST"),
     notes: initial?.notes ?? "",
     showCustomerPhone: initial?.showCustomerPhone ?? true,
     dieselLiters: String(initial?.dieselLiters || ""),
     dieselRate: String(initial?.dieselPricePerLiter || ""),
     deductDiesel: initial?.deductDiesel ?? true,
+    kind: initial?.kind ?? "EXCAVATOR",
+    siteName: initial?.siteName ?? "",
+    dueDate: initial?.dueDate ?? "",
+    roundToRupee: initial?.roundToRupee ?? false,
   }));
   const setField = <K extends keyof BillFields>(key: K, value: BillFields[K]) =>
     setFields((f) => ({ ...f, [key]: value }));
@@ -132,9 +140,13 @@ export function useBillEditor({
     if (!site) return;
     setRows((prev) => prev.map((r) => withAutoRate(r.siteName ? r : { ...r, siteName: site.name })));
   };
-  /** A new bill follows the default bank account of the chosen bill type. */
+  /** A new bill follows the default bank account and QR choice of the chosen bill type. */
   const setBillType = (type: BillType) =>
-    setFields((f) => ({ ...f, billType: type, bankAccountId: mode === "create" ? defaultBank(type) : f.bankAccountId }));
+    setFields((f) => ({
+      ...f,
+      billType: type,
+      ...(mode === "create" ? { bankAccountId: defaultBank(type), showQr: qrDefault(options.paymentQr, type) } : {}),
+    }));
 
   // Bucket/breaker charges only exist on older bills. Their fields are shown for
   // as long as the form is open (not only while non-zero), so clearing one to
@@ -173,6 +185,9 @@ export function useBillEditor({
       taxId: i.taxId,
     })),
   );
+
+  const [custom, setCustom] = useState<CustomRow[]>(initial?.customRows ?? []);
+  const interState = isInterState(options.businessState, options.customers.find((c) => c.id === fields.customerId)?.state);
 
   // ---- grid ----------------------------------------------------------------
 
@@ -261,19 +276,20 @@ export function useBillEditor({
   // ---- derived -------------------------------------------------------------
 
   const totals = useMemo(
-    () => computeTotals({ isDirect, rows, direct, fields, taxes }),
-    [isDirect, rows, direct, fields, taxes],
+    () => computeTotals({ isDirect, rows, direct, fields, taxes, custom, interState }),
+    [isDirect, rows, direct, fields, taxes, custom, interState],
   );
-  const blocker = submitBlocker({ mode, isDirect, fields, rows }) ?? (isDirect ? directBlocker(direct) : null) ?? totals.taxProblem;
+  const blocker = submitBlocker({ mode, isDirect, fields, rows, custom }) ?? (isDirect ? directBlocker(direct) : null) ?? totals.taxProblem;
 
   /** One tax for the whole bill: every row, and the charges with them. */
   const setTaxForAll = (taxId: string) => {
     setFields((f) => ({ ...f, taxId, chargesTaxId: undefined }));
     setRows((prev) => prev.map((r) => ({ ...r, taxId: undefined })));
+    setCustom((prev) => prev.map((r) => ({ ...r, taxId: undefined })));
   };
   const taxChoice = {
     taxes,
-    value: isDirect ? fields.taxId : commonTaxId(rows, fields),
+    value: isDirect ? fields.taxId : commonTaxId([...rows, ...custom], fields),
     onChange: setTaxForAll,
     charges:
       !isDirect && hasCharges(fields)
@@ -323,8 +339,9 @@ export function useBillEditor({
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    await run(buildPayload({ mode, isDirect, fields, direct, rows }));
+    await run(buildPayload({ mode, isDirect, fields, direct, rows, custom }));
   }
+  const saveDraft = () => run(buildPayload({ mode, isDirect, fields, direct, rows, custom, draft: true }));
 
   return {
     setCustomer,
@@ -348,6 +365,10 @@ export function useBillEditor({
     canSubmit: blocker === null,
     legacyCharges,
     onSubmit,
+    saveDraft,
+    custom,
+    setCustom,
+    interState,
     pending,
     error,
     conflict,

@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { BillPreviewDialog } from "./bill-preview-dialog";
 import { taxNameOf } from "./tax-preview";
 import { billedTools, meterValue } from "./other-tools";
+import { CustomItemsFields, customPreview } from "./bill-extras";
 import { BillTaxFields } from "./tax-select";
 import { rowTaxId } from "./editor/bill-math";
 import { taxRows } from "@/lib/tax";
@@ -15,7 +16,8 @@ import { BillSummary } from "./editor/bill-summary";
 import { DieselDeduction } from "./editor/diesel-fields";
 import { DirectBillFields } from "./editor/direct-bill-fields";
 import { ExtraCharges } from "./editor/extra-charges";
-import { SiteSuggestions } from "./editor/form-parts";
+import { Input } from "@/components/ui/input";
+import { ChoiceChip, Field, SiteSuggestions } from "./editor/form-parts";
 import { QuickFill } from "./editor/quick-fill";
 import { SubmitBar } from "./editor/submit-bar";
 import { TaxSection } from "./editor/tax-section";
@@ -57,6 +59,17 @@ export function BillEditorForm({
   const directMachine = machine(editor.direct.excavatorId);
   const isGst = fields.billType === "GST";
 
+  const transport = fields.kind === "TRANSPORT";
+  const customItems = (
+    <CustomItemsFields
+      rows={editor.custom}
+      onChange={editor.setCustom}
+      trips={transport}
+      title={transport ? "Trips" : "Other Items"}
+      tax={isGst ? { taxes: editor.taxes, fallback: fields.taxId } : null}
+    />
+  );
+
   return (
     <form ref={formRef} onSubmit={editor.onSubmit} className="flex flex-col gap-4">
       <BillHeader
@@ -80,6 +93,26 @@ export function BillEditorForm({
       ) : (
         <>
           <SiteSuggestions sites={options.sites} />
+          <Card>
+            <CardContent className="flex flex-col gap-4">
+              {mode === "create" && (
+                <div role="group" aria-label="Kind of bill" className="grid grid-cols-2 gap-2">
+                  <ChoiceChip selected={!transport} onClick={() => setField("kind", "EXCAVATOR")}>
+                    Machine work
+                  </ChoiceChip>
+                  <ChoiceChip selected={transport} onClick={() => setField("kind", "TRANSPORT")}>
+                    Transport trips
+                  </ChoiceChip>
+                </div>
+              )}
+              <Field label="Site on Bill (Optional)">
+                {(id) => <Input id={id} value={fields.siteName} maxLength={200} onChange={(e) => setField("siteName", e.target.value)} placeholder="Used when no machine row names a site" className="h-11" />}
+              </Field>
+            </CardContent>
+          </Card>
+          {transport && customItems}
+          {(!transport || editor.rows.length > 0) && (
+          <>
           <QuickFill
             key={editor.customerSite?.id ?? "none"}
             excavators={options.excavators}
@@ -98,6 +131,9 @@ export function BillEditorForm({
             gridRef={editor.gridRef}
             tax={isGst ? { taxes: editor.taxes, fallback: fields.taxId } : null}
           />
+          </>
+          )}
+          {!transport && customItems}
           <ExtraCharges
             fields={fields}
             legacy={editor.legacyCharges}
@@ -153,6 +189,13 @@ export function BillEditorForm({
         onPreview={() => {
           if (formRef.current?.reportValidity()) setPreviewOpen(true);
         }}
+        onSaveDraft={
+          mode === "create"
+            ? () => {
+                if (formRef.current?.reportValidity()) void editor.saveDraft();
+              }
+            : undefined
+        }
       />
 
       <BillPreviewDialog
@@ -160,6 +203,7 @@ export function BillEditorForm({
         onOpenChange={setPreviewOpen}
         customerId={fields.customerId}
         bankAccountId={fields.bankAccountId}
+        showQr={fields.showQr}
         pending={editor.pending}
         blocker={editor.blocker}
         onGenerate={() => {
@@ -189,6 +233,11 @@ export function BillEditorForm({
                 amount: lineAmountRupees(n(r.hours), n(r.rate)),
                 taxName: taxNameOf(editor.taxes, rowTaxId(r, fields)),
               })),
+          kind: fields.kind,
+          siteName: fields.siteName || null,
+          dueDate: fields.dueDate ? new Date(`${fields.dueDate}T00:00:00`) : null,
+          customItems: isDirect ? [] : customPreview(editor.custom),
+          roundOff: editor.totals.roundOff,
           subtotal: editor.totals.subtotal,
           transportCharges: n(fields.transport),
           fuelCharges: isDirect ? 0 : n(fields.fuel),

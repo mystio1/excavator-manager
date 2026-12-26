@@ -69,6 +69,15 @@ export async function listExcavators(businessId: string) {
   });
 }
 
+/** undefined leaves the saved value alone. */
+const billingFields = (input: EditExcavatorInput) => ({
+  machineType: input.machineType === undefined ? undefined : input.machineType || null,
+  tonnage: input.tonnage,
+  attachments: input.attachments,
+  hourlyRates: input.hourlyRates,
+  minimumHours: input.minimumHours,
+});
+
 export async function createExcavator(
   businessId: string,
   actor: AuditActor,
@@ -90,6 +99,7 @@ export async function createExcavator(
         startingHourMeter,
         currentHourMeter: startingHourMeter,
         serviceIntervalHrs: input.serviceIntervalHrs ?? null,
+        ...billingFields(input),
       },
     });
     await recordAudit(tx, {
@@ -199,6 +209,7 @@ export async function updateExcavator(
         model: input.model || null,
         purchaseDate: input.purchaseDate ? new Date(input.purchaseDate) : null,
         serviceIntervalHrs: input.serviceIntervalHrs ?? null,
+        ...billingFields(input),
         version: { increment: 1 },
       },
     });

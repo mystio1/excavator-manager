@@ -122,6 +122,7 @@ const en: Dict = {
   "submitReading.hourMeter": "Hour Meter",
   "submitReading.startStopTime": "Start / Stop Time",
   "submitReading.startMeter": "Start Meter",
+  "reading.follows": "Filled in from the last ending reading. If it is wrong, tell your admin.",
   "submitReading.endMeter": "End Meter",
   "submitReading.startTime": "Start Time",
   "submitReading.stopTime": "Stop Time",
@@ -265,6 +266,7 @@ const hi: Dict = {
   "submitReading.hourMeter": "ऑवर मीटर",
   "submitReading.startStopTime": "शुरू / बंद का समय",
   "submitReading.startMeter": "शुरुआती मीटर",
+  "reading.follows": "पिछली आखिरी रीडिंग से अपने आप भरा गया है। गलत हो तो एडमिन को बताएं।",
   "submitReading.endMeter": "आखिरी मीटर",
   "submitReading.startTime": "शुरू होने का समय",
   "submitReading.stopTime": "बंद होने का समय",
@@ -408,6 +410,7 @@ const mr: Dict = {
   "submitReading.hourMeter": "अवर मीटर",
   "submitReading.startStopTime": "सुरू / बंद वेळ",
   "submitReading.startMeter": "सुरुवातीचे मीटर",
+  "reading.follows": "मागील शेवटच्या रीडिंगवरून आपोआप भरले आहे. चुकीचे असल्यास ऍडमिनला सांगा.",
   "submitReading.endMeter": "शेवटचे मीटर",
   "submitReading.startTime": "सुरू होण्याची वेळ",
   "submitReading.stopTime": "बंद होण्याची वेळ",
@@ -479,6 +482,7 @@ const hiMessages: Dict = {
     "आपने पहले ही जुड़ने का अनुरोध भेजा है — अपने एडमिन से अकाउंट मंज़ूर करने को कहें।",
   "You are not assigned to a machine.": "आपको किसी मशीन पर नहीं लगाया गया है।",
   "Your admin has already started a job on this machine.": "आपके एडमिन ने इस मशीन पर पहले ही काम शुरू कर दिया है।",
+  "The starting reading can't be changed. Ask your admin to correct it.": "शुरुआती रीडिंग बदली नहीं जा सकती। अपने एडमिन से ठीक करवाएं।",
   "Job request not found or already reviewed": "अनुरोध नहीं मिला या पहले ही देखा जा चुका है",
   "End hour meter must be greater than the starting hour meter":
     "आखिरी ऑवर मीटर शुरुआती ऑवर मीटर से ज़्यादा होना चाहिए",
@@ -526,6 +530,7 @@ const mrMessages: Dict = {
     "तुम्ही आधीच सामील होण्याची विनंती पाठवली आहे — तुमच्या ऍडमिनला खाते मंजूर करायला सांगा.",
   "You are not assigned to a machine.": "तुम्हाला कोणतेही मशीन नेमलेले नाही.",
   "Your admin has already started a job on this machine.": "तुमच्या ऍडमिनने या मशीनवर आधीच काम सुरू केले आहे.",
+  "The starting reading can't be changed. Ask your admin to correct it.": "सुरुवातीची रीडिंग बदलता येत नाही. तुमच्या ऍडमिनकडून दुरुस्त करून घ्या.",
   "Job request not found or already reviewed": "विनंती सापडली नाही किंवा आधीच तपासली गेली आहे",
   "End hour meter must be greater than the starting hour meter":
     "शेवटचे अवर मीटर सुरुवातीच्या अवर मीटरपेक्षा जास्त असावे",
@@ -560,7 +565,16 @@ const messageDicts: Record<Exclude<OperatorLang, "en">, Dict> = { hi: hiMessages
  * (Zod validation errors, service-layer errors) by exact string match.
  * Falls back to the original English text if this particular message
  * hasn't been added to the dictionary yet. */
+/** The refusals that name the last ending reading. */
+const READING_MESSAGE = /^The (?:start|final) reading (?:must be|can't be below) (\d+(?:\.\d+)?), the last ending reading$/;
+const lastReadingMessage = {
+  hi: (r: string) => `शुरुआती मीटर पिछली आखिरी रीडिंग ${r} से मिलना चाहिए`,
+  mr: (r: string) => `सुरुवातीचे मीटर मागील शेवटच्या रीडिंग ${r} शी जुळले पाहिजे`,
+};
+
 export function otMsg(lang: OperatorLang, englishText: string): string {
   if (lang === "en") return englishText;
+  const reading = READING_MESSAGE.exec(englishText);
+  if (reading) return lastReadingMessage[lang](reading[1]);
   return messageDicts[lang]?.[englishText] ?? englishText;
 }

@@ -4,6 +4,8 @@ import { z } from "zod";
  * request can make the server do; Quick Fill itself caps at 62 days per machine. */
 export const MAX_BILL_ROWS = 1000;
 import { ApiHttpError } from "@/lib/api-error";
+import { brandingSchema } from "@/lib/bill-themes";
+import { customItemsInput } from "@/lib/custom-items";
 import { MAX_OTHER_TOOLS, otherToolsProblem } from "@/lib/direct-tools";
 
 /** Upper bounds keep every accepted value inside its NUMERIC column (money
@@ -75,6 +77,19 @@ const deductFields = {
   deductExtra: z.boolean().optional(),
 };
 
+/** Draft bills, due date, rounding and other items. All optional, so an app that does not know them
+ * keeps creating issued bills exactly as before; on an edit "left out" keeps what is saved. */
+const dueDate = z.union([dateField(), z.literal(""), z.null()]).transform((v) => (v === "" ? null : v)).optional();
+export const billExtras = {
+  dueDate,
+  roundToRupee: z.boolean().optional(),
+  /** Print the business's payment QR code. */
+  showQr: z.boolean().optional(),
+};
+/** Printed when the bill has no machine rows. */
+const billSite = z.string().trim().max(200, "Site name is too long").optional();
+export const newBillExtras = { ...billExtras, draft: z.boolean().optional() };
+
 export const generateBillSchema = z
   .object({
     customerId: z.string().min(1),
@@ -84,6 +99,8 @@ export const generateBillSchema = z
     siteName: z.string().trim().max(200, "Site name is too long").optional(),
     billDate: dateField(),
     ratePerHour: money().min(0.01).optional(),
+    customItems: customItemsInput.optional(),
+    ...newBillExtras,
     sessionPrices: z.record(z.string(), z.object({
       attachment: z.string().trim().min(1),
       ratePerHour: money().min(0.01).multipleOf(0.01),
@@ -108,11 +125,7 @@ export const generateBillSchema = z
   })
   .refine((data) => data.sessionPrices
     ? data.workSessionIds.every((id) => Object.hasOwn(data.sessionPrices!, id))
-    : data.ratePerHour != null, { message: "Enter a rate for every selected record" })
-  .refine((data) => data.billType !== "GST" || !!data.billNumber, {
-    message: "Enter a GST bill number",
-    path: ["billNumber"],
-  });
+    : data.ratePerHour != null, { message: "Enter a rate for every selected record" });
 
 export type GenerateBillInput = z.infer<typeof generateBillSchema>;
 
@@ -153,7 +166,12 @@ export const generateSummaryBillSchema = z
   .object({
     customerId: z.string().min(1),
     billDate: dateField(),
-    items: z.array(billItemInputSchema).min(1, "Add at least one row").max(MAX_BILL_ROWS, `A bill can have at most ${MAX_BILL_ROWS} rows`),
+    /** Transport bills carry trips (customItems) and need no machine rows. */
+    kind: z.enum(["EXCAVATOR", "TRANSPORT"]).optional(),
+    siteName: billSite,
+    customItems: customItemsInput.optional(),
+    ...newBillExtras,
+    items: z.array(billItemInputSchema).max(MAX_BILL_ROWS, `A bill can have at most ${MAX_BILL_ROWS} rows`),
     ...chargeFields,
     ...dieselFields,
     billType: z.enum(["GST", "NON_GST"]),
@@ -165,10 +183,7 @@ export const generateSummaryBillSchema = z
     notes: z.string().trim().optional(),
     showCustomerPhone: z.boolean().default(true),
   })
-  .refine((data) => data.billType !== "GST" || !!data.billNumber, {
-    message: "Enter a GST bill number",
-    path: ["billNumber"],
-  });
+  .refine((data) => data.items.length > 0 || !!data.customItems?.length, { message: "Add at least one row", path: ["items"] });
 
 export type GenerateSummaryBillInput = z.infer<typeof generateSummaryBillSchema>;
 
@@ -184,6 +199,9 @@ export const updateBillSchema = z
     billDate: dateField(),
     billNumber: z.string().trim().min(1, "Enter a bill number"),
     items: z.array(billItemInputSchema).max(MAX_BILL_ROWS, `A bill can have at most ${MAX_BILL_ROWS} rows`).optional(),
+    customItems: customItemsInput.optional(),
+    siteName: billSite,
+    ...billExtras,
     ...chargeFields,
     ...dieselFields,
     billType: z.enum(["GST", "NON_GST"]),
@@ -218,11 +236,15 @@ const paymentAmount = z.coerce
   .min(0.01, "Enter an amount greater than 0")
   .max(999_999_999_999, "That amount is too large");
 
+/** UPI / cheque / bank reference. */
+const paymentReference = z.string().trim().max(100, "That reference is too long").optional();
+
 export const addPaymentSchema = z.object({
   billId: z.string().min(1),
   amount: paymentAmount,
   date: dateField(),
   method: z.string().trim().optional(),
+  reference: paymentReference,
   notes: z.string().trim().optional(),
 });
 
@@ -232,12 +254,25 @@ export const updatePaymentSchema = z.object({
   amount: paymentAmount,
   date: dateField(),
   method: z.string().trim().optional(),
+  reference: paymentReference,
   notes: z.string().trim().optional(),
   expectedVersion: z.number().int().min(0).optional(),
   reason: z.string().trim().max(500).optional(),
 });
 
 export type UpdatePaymentInput = z.infer<typeof updatePaymentSchema>;
+
+export const issueBillSchema = z.object({ expectedVersion: z.number().int().min(0).optional() });
+export const cancelBillSchema = z.object({
+  expectedVersion: z.number().int().min(0).optional(),
+  reason: z.string().trim().min(3, "Enter why the bill is cancelled").max(500, "Keep the reason under 500 characters"),
+});
+export const billBrandingSchema = z.object({
+  branding: brandingSchema,
+  /** true = also use this look for all future bills. */
+  allFuture: z.boolean().default(false),
+  expectedVersion: z.number().int().min(0).optional(),
+});
 
 const isoDay = z
   .string()

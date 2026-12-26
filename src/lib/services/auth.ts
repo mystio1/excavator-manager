@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { MIN_SUPPORT_REASON } from "@/lib/validation/support";
 import { Prisma } from "@/generated/prisma/client";
+import { DEFAULT_BRANDING } from "@/lib/bill-themes";
 import { fail, type ErrorCode } from "@/lib/api-error";
 import { recordAudit } from "@/lib/audit";
 import { appUrl } from "@/lib/config";
@@ -71,6 +72,8 @@ export async function registerBusiness(input: z.infer<typeof registerSchema>) {
         ownerName: input.ownerName,
         phone: input.phone,
         code,
+        // New businesses start on the Classic theme; businesses from before themes keep their layout.
+        billBranding: DEFAULT_BRANDING,
         users: {
           create: {
             name: input.ownerName,

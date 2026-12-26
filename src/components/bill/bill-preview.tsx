@@ -1,9 +1,15 @@
+import { PaymentQr } from "./payment-qr";
 import { billDay, billMoney, billRows, billTotalRows, billWords, placeOfSupply } from "@/lib/bill-layout";
+import { billDoc } from "@/lib/bill-doc";
+import { ORIGINAL_LOOK, type BillBranding } from "@/lib/bill-themes";
+import type { BillCustomItem } from "@/lib/custom-items";
 import type { DirectTool } from "@/lib/direct-tools";
 import type { TaxLine } from "@/lib/tax";
 import type { BillLetterhead } from "@/lib/services/bills";
+import { DocFrame } from "./doc-frame";
 import { SummarySheet } from "./summary-sheet";
 import type { BillTemplate, SummaryRow } from "./summary-rows";
+import { ThemedDoc } from "./themed-doc";
 
 export type BillPreviewItem = {
   excavatorName: string;
@@ -15,6 +21,8 @@ export type BillPreviewItem = {
   hours: number;
   ratePerHour: number;
   amount: number;
+  /** Hours actually worked, when the machine's minimum hours raised `hours`. */
+  workedHours?: number | null;
   /** Name of the line's tax, printed when a bill uses more than one. */
   taxName?: string | null;
 };
@@ -47,6 +55,20 @@ export type BillPreviewData = {
   /** What each tax on the bill came to; null on bills made before the tax list. */
   taxLines?: TaxLine[] | null;
   totalAmount: number;
+  lifecycle?: "DRAFT" | "ISSUED" | "CANCELLED";
+  kind?: "EXCAVATOR" | "TRANSPORT";
+  siteName?: string | null;
+  dueDate?: Date | null;
+  paidAmount?: number;
+  customItems?: BillCustomItem[];
+  roundOff?: number;
+  /** The look; null = the Machine Bill / Daily Summary layout below. */
+  branding?: BillBranding | null;
+  customerState?: string | null;
+  /** From the logged work: hour-meter range and the customer's signature. */
+  workStartMeter?: number;
+  workEndMeter?: number;
+  customerSignature?: { imageUrl: string; signedBy: string; signedAt: Date | null } | null;
   notes?: string | null;
   letterhead: BillLetterhead;
   // Direct bill — a standalone invoice for bucket/breaker hours hired
@@ -88,8 +110,20 @@ const box = "border border-black px-1.5 py-1.5 print:py-1";
 /** Item rows: black verticals, faint lines between rows. */
 const item = "border-x border-black border-t border-t-slate-300 px-1.5 py-1 print:py-0.5";
 
+/** A bill in its chosen look: one of the themes, or the Machine Bill / Daily Summary layout. */
+export function BillPreview({ bill, preview, editLinks }: { bill: BillPreviewData; preview?: boolean; editLinks?: boolean }) {
+  if (bill.branding && bill.branding.themeId !== ORIGINAL_LOOK) {
+    return (
+      <DocFrame>
+        <ThemedDoc doc={billDoc(bill)} branding={bill.branding} preview={preview} editLinks={editLinks} />
+      </DocFrame>
+    );
+  }
+  return <MachineBill bill={bill} />;
+}
+
 /** The "Machine Bill". What it says comes from src/lib/bill-layout.ts, shared with Excel. */
-export function BillPreview({ bill }: { bill: BillPreviewData }) {
+function MachineBill({ bill }: { bill: BillPreviewData }) {
   const { letterhead: lh } = bill;
   const accent = lh.accentColor || "#0B2B5E";
   const isGst = bill.billType === "GST";
@@ -126,6 +160,9 @@ export function BillPreview({ bill }: { bill: BillPreviewData }) {
               )}
             </div>
 
+            {(bill.lifecycle === "DRAFT" || bill.lifecycle === "CANCELLED") && (
+              <p className="pb-1 text-center text-base font-bold text-red-700">{bill.lifecycle}</p>
+            )}
             <p className="border-t-2 border-black py-1 text-center text-base font-bold">MACHINE BILL</p>
 
             <table className="w-full table-fixed border-collapse">
@@ -220,7 +257,12 @@ export function BillPreview({ bill }: { bill: BillPreviewData }) {
                     </p>
                   </div>
                 )}
-                {bill.notes && <p className="mt-3 text-xs whitespace-pre-line">{bill.notes}</p>}
+                {lh.paymentQrUrl && (
+                <div className="mt-3">
+                  <PaymentQr src={lh.paymentQrUrl} />
+                </div>
+              )}
+              {bill.notes && <p className="mt-3 text-xs whitespace-pre-line">{bill.notes}</p>}
               </div>
               <div className="flex w-[30%] shrink-0 flex-col items-center justify-between gap-2 border-l border-black p-3 text-center font-bold">
                 <p>For- {lh.businessName}</p>

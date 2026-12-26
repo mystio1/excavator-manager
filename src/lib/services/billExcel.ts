@@ -157,12 +157,16 @@ export function buildBillWorkbook(bill: BillPreviewData): ExcelJS.Workbook {
     ...(bill.notes ? ([[bill.notes, false]] as [string, boolean][]) : []),
   ];
   while (left.length < 5) left.push(["", false]);
+  // Below the text, with empty rows tall enough to hold it. (Excel takes no WebP pictures.)
+  const qrAt = lh.paymentQrUrl?.match(DATA_URI_RE) ? left.push(["Scan to pay", true]) : -1;
+  if (qrAt > 0) for (let i = 0; i < 6; i++) left.push(["", false]);
   left.forEach(([text, bold], i) => {
     put(1, 3, text, { bold, border: SIDES });
     if (i === 0) put(4, 5, `For- ${lh.businessName}`, { bold: true, align: "center", border: SIDES });
     else if (i === left.length - 1) put(4, 5, "Authorised Signatory", { bold: true, align: "center", border: SIDES });
     else put(4, 5, "", { border: SIDES });
     if (i === 1) addLetterheadImage(workbook, sheet, lh.signatureUrl, { col: 3.5, row: row - 1 + 0.2 }, { width: 110, height: 40 });
+    if (i === qrAt) addLetterheadImage(workbook, sheet, lh.paymentQrUrl, { col: 0.2, row: row - 1 + 0.1 }, { width: 110, height: 110 });
     row++;
   });
   for (let c = 1; c <= LAST_COL; c++) sheet.getCell(row, c).border = { top: BLACK };

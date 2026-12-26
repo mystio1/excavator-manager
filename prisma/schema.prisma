@@ -17,6 +17,20 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 model Business {
+  // Support-console-managed ("free" | "premium"): no owner-facing API can change it (see lib/bill-themes.ts).
+  plan         String  @default("free")
+  // Look of new bills (BillBranding in lib/bill-themes.ts); null = the layout used before themes.
+  billBranding Json?
+  // Seller's state, UPI id and terms printed on bills. The state decides CGST+SGST or IGST.
+  state        String?
+  upiId        String?
+  billTerms    String?
+  // The business's own payment QR picture (data: URI) and which new bills print it by default.
+  paymentQrUrl String?
+  qrOnGst      Boolean @default(false)
+  qrOnNonGst   Boolean @default(false)
+  quotations      Quotation[]
+  workAttachments WorkAttachment[]
   id                           String                @id @default(cuid())
   operatorJoinRequests         OperatorJoinRequest[]
   name                         String
@@ -227,6 +241,11 @@ model MonthlyReading {
 }
 
 model Excavator {
+  machineType  String?
+  tonnage      Decimal? @db.Decimal(6, 2)
+  attachments  Json? // string[]: the tools this machine has
+  hourlyRates  Json? // {tool: rupees per hour}, used when the site has no rate
+  minimumHours Decimal? @db.Decimal(4, 2) // least hours billed per working day
   monthlyHires MonthlyHire[]
   id                 String    @id @default(cuid())
   version            Int       @default(0) // optimistic concurrency: bumped on every update
@@ -340,6 +359,9 @@ model SiteRateHistory {
 }
 
 model Customer {
+  state            String? // with Business.state, decides CGST+SGST or IGST
+  paymentTermsDays Int? // days after the bill date that payment is due
+  quotations       Quotation[]
   sites       Site[]
   id          String   @id @default(cuid())
   version     Int      @default(0) // optimistic concurrency: bumped on every update
@@ -455,6 +477,12 @@ model OperatorLeave {
 // totalHours is the sum of its DailyWorkLog rows, recomputed on every log
 // add/edit/delete — never hand-entered.
 model WorkSession {
+  overtimeHours Decimal? @db.Decimal(8, 2)
+  dieselBy      String? // "OWNER" | "CUSTOMER"
+  // Set when the customer signed: the record is locked until the signature is removed.
+  signedBy      String?
+  signedAt      DateTime?
+  files         WorkAttachment[]
   id             String    @id @default(cuid())
   version        Int       @default(0) // optimistic concurrency: bumped on every update
   businessId     String
@@ -674,6 +702,7 @@ model ServiceItem {
 }
 
 model ServiceRecord {
+  version Int @default(0) // optimistic concurrency: bumped on every update
   @@index([excavatorId, serviceType, createdAt])
   id                 String   @id @default(cuid())
   businessId         String
@@ -787,6 +816,26 @@ model BillNumberSequence {
 // lists don't need to sum payments on every read; Payment rows remain the
 // source of truth.
 model Bill {
+  // DRAFT (no number, money or reports yet) | ISSUED | CANCELLED (keeps its number, counts nowhere).
+  // Separate from `status`, which is only about payment.
+  lifecycle    String    @default("ISSUED")
+  kind         String    @default("EXCAVATOR") // | "TRANSPORT"
+  issuedAt     DateTime?
+  cancelledAt  DateTime?
+  cancelReason String?
+  dueDate      DateTime?
+  // Lines that are not machine hours (BillCustomItem[] in lib/custom-items.ts); customTotal is their
+  // sum and is part of subtotal.
+  customItems  Json?
+  customTotal  Decimal   @default(0) @db.Decimal(14, 2)
+  // roundOff is what rounding to a whole rupee added to (or took off) totalAmount.
+  roundToRupee Boolean   @default(false)
+  roundOff     Decimal   @default(0) @db.Decimal(4, 2)
+  // Copy of the look at creation; null = the layout used before themes.
+  branding     Json?
+  siteName     String? // printed when the bill has no machine rows
+  quotation    Quotation?
+  @@index([businessId, lifecycle])
   id                  String    @id @default(cuid())
   version             Int       @default(0) // optimistic concurrency: bumped on every update
   businessId          String
@@ -825,6 +874,7 @@ model Bill {
   // customer's phone number is printed on this bill — frozen like the rest
   // of the letterhead so toggling it later never rewrites past bills.
   showCustomerPhone   Boolean   @default(true)
+  showQr              Boolean   @default(false) // print the payment QR; its picture is in letterhead
   // Direct bill — a standalone invoice for bucket/breaker attachment hours
   // hired directly (no logged WorkSessions), entered by hand instead of
   // picked from work history. isDirect distinguishes it from the normal
@@ -873,6 +923,7 @@ model Bill {
 // Links a bill line back to the underlying work so billed hours are never
 // double-counted on a later bill.
 model BillItem {
+  workedHours   Decimal? @db.Decimal(10, 2) // set when minimum hours raised `hours` above the hours worked
   id            String   @id @default(cuid())
   billId        String
   excavatorId   String
@@ -900,6 +951,7 @@ model BillItem {
 }
 
 model Payment {
+  reference  String?
   id         String   @id @default(cuid())
   version    Int      @default(0) // optimistic concurrency: bumped on every update
   businessId String
@@ -1003,4 +1055,58 @@ model PurgeNotice {
   code String
   completedAt DateTime @default(now())
   @@index([completedAt])
+}
+
+// A photo or the customer's signature on a work record. A separate table so lists never load the images.
+model WorkAttachment {
+  id            String   @id @default(cuid())
+  businessId    String
+  workSessionId String
+  kind          String // "PHOTO" | "SIGNATURE" (at most one signature: partial unique index in the migration)
+  dataUrl       String
+  createdAt     DateTime @default(now())
+
+  business    Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  workSession WorkSession @relation(fields: [workSessionId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+  @@index([workSessionId])
+}
+
+model Quotation {
+  id              String    @id @default(cuid())
+  version         Int       @default(0)
+  businessId      String
+  customerId      String
+  number          String
+  kind            String    @default("EXCAVATOR")
+  siteName        String?
+  date            DateTime
+  validUntil      DateTime?
+  status          String    @default("DRAFT") // DRAFT | SENT | ACCEPTED | REJECTED | CONVERTED
+  billType        String    @default("NON_GST")
+  items           Json // BillCustomItem[]
+  subtotal        Decimal   @db.Decimal(14, 2)
+  discount        Decimal   @default(0) @db.Decimal(14, 2)
+  cgst            Decimal?  @db.Decimal(14, 2)
+  sgst            Decimal?  @db.Decimal(14, 2)
+  igst            Decimal?  @db.Decimal(14, 2)
+  taxLines        Json?
+  taxSnapshot     Json? // the one tax of the quotation
+  roundToRupee    Boolean   @default(false)
+  roundOff        Decimal   @default(0) @db.Decimal(4, 2)
+  totalAmount     Decimal   @db.Decimal(14, 2)
+  notes           String?
+  letterhead      Json
+  branding        Json?
+  convertedBillId String?   @unique
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  convertedBill Bill?    @relation(fields: [convertedBillId], references: [id], onDelete: SetNull)
+
+  @@unique([businessId, number])
+  @@index([customerId])
 }

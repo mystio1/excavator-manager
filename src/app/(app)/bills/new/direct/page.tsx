@@ -1,5 +1,6 @@
 "use client";
 
+import type { PaymentQrOptions } from "@/components/bill/qr-choice";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import useSWR from "swr";
@@ -10,12 +11,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { NativeSelect } from "@/components/native-select";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/bill/editor/form-parts";
+import { isInterState } from "@/lib/indian-states";
 import { GenerateDirectBillForm } from "./generate-direct-bill-form";
 import { NewCustomerFields } from "./new-customer-fields";
 import type { SiteOption } from "@/components/bill/site-defaults";
 import Loading from "../../../loading";
 
-type CustomerOption = { id: string; name: string; companyName: string | null };
+type CustomerOption = { id: string; name: string; companyName: string | null; state?: string | null };
 type ExcavatorOption = { id: string; name: string; machineNumber: string | null };
 type BankAccount = { id: string; label: string; isDefaultForGst: boolean; isDefaultForNonGst: boolean };
 
@@ -24,7 +26,9 @@ type FullData = BaseData & {
   excavators: ExcavatorOption[];
   sites: SiteOption[];
   bankAccounts: BankAccount[];
+  paymentQr: PaymentQrOptions;
   businessGstNumber: string | null;
+  businessState?: string | null;
   nextNonGstNumber: string;
   taxes: TaxOption[];
   customerName: string;
@@ -68,9 +72,11 @@ export default function NewDirectBillPage() {
           excavators={full.excavators}
           sites={full.sites ?? []}
           bankAccounts={full.bankAccounts}
+          paymentQr={full.paymentQr}
           businessGstNumber={full.businessGstNumber}
           nextNonGstNumber={full.nextNonGstNumber}
           taxes={full.taxes}
+          interState={isInterState(full.businessState, full.customers.find((c) => c.id === customerId)?.state)}
         />
       </div>
     </div>

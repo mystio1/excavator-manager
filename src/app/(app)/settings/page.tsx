@@ -2,7 +2,7 @@
 
 import useSWR from "swr";
 import Link from "next/link";
-import { ChevronRight, Percent } from "lucide-react";
+import { ChevronRight, Palette, Percent } from "lucide-react";
 import type { getBusinessSettings, listBankAccounts } from "@/lib/services/settings";
 import type { Plain } from "@/lib/plain";
 import { swrFetcher } from "@/lib/api-client";
@@ -13,6 +13,7 @@ import { AppVersionFooter } from "@/components/app-version-footer";
 import { BusinessProfileForm } from "./business-profile-form";
 import { BillLetterheadForm } from "./bill-letterhead-form";
 import { BankAccountsSection } from "./bank-accounts-section";
+import { PaymentQrForm } from "./payment-qr-form";
 import { BusinessCodeCard } from "./business-code-card";
 import { OperatorLanguageForm } from "./operator-language-form";
 import { DieselPriceForm } from "./diesel-price-form";
@@ -40,6 +41,17 @@ export default function SettingsPage() {
         <ThemeSwitcher />
         <Card>
           <CardContent>
+            <Link href="/settings/bill-themes" className="flex min-h-12 items-center justify-between gap-3">
+              <span className="flex items-center gap-2 text-base font-semibold">
+                <Palette className="size-5" />
+                Bill Themes
+              </span>
+              <ChevronRight className="size-5 text-muted-foreground" />
+            </Link>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
             <Link href="/settings/taxes" className="flex min-h-12 items-center justify-between gap-3">
               <span className="flex items-center gap-2 text-base font-semibold">
                 <Percent className="size-5" />
@@ -58,6 +70,7 @@ export default function SettingsPage() {
         <DieselPriceForm dieselPricePerLitre={business.dieselPricePerLitre ?? null} />
         <BillLetterheadForm business={business} />
         <BankAccountsSection accounts={bankAccounts} />
+        <PaymentQrForm business={business} />
         <AppVersionFooter />
       </div>
     </div>

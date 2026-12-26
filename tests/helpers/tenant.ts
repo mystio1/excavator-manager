@@ -86,6 +86,11 @@ export async function createCompletedSession(
 
 /** Deletes a tenant and everything it owns, in foreign-key order. Also removes
  * its (append-only) audit rows via the explicit purge switch. */
+/** Puts a machine's meter at `reading`: a job has to start where the meter stands. */
+export async function setMeter(excavatorId: string, reading: number) {
+  await db.excavator.update({ where: { id: excavatorId }, data: { currentHourMeter: reading } });
+}
+
 export async function cleanupTenant(businessId: string) {
   await db.$transaction(
     async (tx) => {
@@ -93,6 +98,8 @@ export async function cleanupTenant(businessId: string) {
       await tx.payment.deleteMany({ where: { businessId } });
       await tx.billItem.deleteMany({ where: { bill: { businessId } } });
       await tx.bill.deleteMany({ where: { businessId } });
+      await tx.quotation.deleteMany({ where: { businessId } });
+      await tx.workAttachment.deleteMany({ where: { businessId } });
       await tx.dailyWorkLog.deleteMany({ where: { workSession: { businessId } } });
       await tx.operatorWorkRequest.deleteMany({ where: { businessId } });
       await tx.workSession.deleteMany({ where: { businessId } });

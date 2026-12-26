@@ -33,7 +33,7 @@ import { MonthlyBarChart } from "@/components/dashboard/monthly-bar-chart";
 import { HoursDetailButton } from "@/components/dashboard/hours-detail-button";
 import { ProfitOverview } from "@/components/dashboard/profit-overview";
 import { ProfitDetailButton } from "@/components/dashboard/profit-detail-button";
-import { PaymentCollectionStatus } from "@/components/dashboard/payment-collection-status";
+import { CollectionSummary } from "@/components/dashboard/collection-summary";
 import { TopCustomers } from "@/components/dashboard/top-customers";
 import { RecentActivityCard } from "@/components/dashboard/recent-activity-card";
 import { SectionTitle } from "@/components/dashboard/section-title";
@@ -201,11 +201,11 @@ export default function DashboardPage() {
         <Card className="animate-fade-in-up">
           <CardHeader>
             <SectionTitle icon={Wallet} tone="info">
-              Payment Collection Status
+              Collection Summary
             </SectionTitle>
           </CardHeader>
           <CardContent>
-            <PaymentCollectionStatus {...paymentCollection} />
+            <CollectionSummary collected={paymentCollection.totalReceived} pending={paymentCollection.totalPending} />
           </CardContent>
         </Card>
       </div>

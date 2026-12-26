@@ -1,6 +1,7 @@
 import { getMonthlyAlerts, hiresFor, hireTotal } from "./monthly";
 import { db } from "@/lib/db";
 import { dec, round2, sum, toNumber } from "@/lib/money";
+import { LIVE_BILL } from "@/lib/services/billLifecycle";
 import { billTotalsByCustomer } from "@/lib/services/financials";
 import { getDieselLitresByMachine, getSiteTotals, getWorkTotals } from "@/lib/services/siteAnalysis";
 import { computeServiceStatus, latestBasic } from "@/lib/services/serviceStatus";
@@ -338,7 +339,7 @@ export async function getMonthlyRevenueTrend(businessId: string) {
   const hires = await hiresFor(businessId);
   const rangeStart = new Date(months[0].year, months[0].month, 1);
   const bills = await db.bill.findMany({
-    where: { businessId, billDate: { gte: rangeStart } },
+    where: { businessId, ...LIVE_BILL, billDate: { gte: rangeStart } },
     select: { billDate: true, totalAmount: true },
   });
 
@@ -434,11 +435,11 @@ export async function getDashboardSummary(businessId: string, range?: DashboardR
     getHoursForSessionsOverlappingRange(businessId, start, end),
     getHoursForSessionsOverlappingRange(businessId, lastMonthStart, lastMonthEnd),
     db.bill.aggregate({
-      where: { businessId, billDate: { gte: start, lte: end } },
+      where: { businessId, ...LIVE_BILL, billDate: { gte: start, lte: end } },
       _sum: { totalAmount: true },
     }),
     db.bill.aggregate({
-      where: { businessId, billDate: { gte: lastMonthStart, lte: lastMonthEnd } },
+      where: { businessId, ...LIVE_BILL, billDate: { gte: lastMonthStart, lte: lastMonthEnd } },
       _sum: { totalAmount: true },
     }),
     db.payment.aggregate({
@@ -448,12 +449,12 @@ export async function getDashboardSummary(businessId: string, range?: DashboardR
     // Totals of every unpaid/partial bill, summed in the database (exact
     // NUMERIC arithmetic) instead of loading each bill row.
     db.bill.aggregate({
-      where: { businessId, status: { in: ["UNPAID", "PARTIAL"] } },
+      where: { businessId, ...LIVE_BILL, status: { in: ["UNPAID", "PARTIAL"] } },
       _sum: { totalAmount: true, paidAmount: true },
       _count: true,
     }),
     db.customer.count({ where: { businessId, isArchived: false } }),
-    db.bill.aggregate({ where: { businessId }, _sum: { totalAmount: true }, _count: true }),
+    db.bill.aggregate({ where: { businessId, ...LIVE_BILL }, _sum: { totalAmount: true }, _count: true }),
     db.dailyWorkLog.count({ where: { status: "PENDING", workSession: { businessId } } }),
     db.operatorWorkRequest.count({ where: { status: "PENDING", businessId } }),
     db.operatorWorkRequest.findMany({
@@ -634,7 +635,7 @@ export async function getRecentActivity(businessId: string, limit = 8): Promise<
       select: { id: true, updatedAt: true, totalHours: true, excavator: { select: { name: true } }, customer: { select: { name: true } } },
     }),
     db.bill.findMany({
-      where: { businessId },
+      where: { businessId, ...LIVE_BILL },
       orderBy: { createdAt: "desc" },
       take: limit,
       select: { id: true, createdAt: true, billNumber: true, totalAmount: true, customer: { select: { name: true } } },
@@ -805,7 +806,7 @@ export async function getPaymentCollectionStatus(businessId: string, range?: Das
 function billTotalsByCustomerInRange(businessId: string, range: DashboardRange) {
   return db.bill.groupBy({
     by: ["customerId"],
-    where: { businessId, billDate: { gte: range.from, lte: range.to } },
+    where: { businessId, ...LIVE_BILL, billDate: { gte: range.from, lte: range.to } },
     _sum: { totalAmount: true, paidAmount: true },
   });
 }
@@ -815,8 +816,8 @@ const DAY_MS = 86400000;
 
 /** "Overdue Payment Alert": unpaid/partially-paid bills, oldest (and
  * therefore most overdue) first. "Overdue by N days" is measured from the
- * bill date since there's no separate due-date field — a grace period
- * avoids flagging a bill that was only just issued. */
+ * due date when the bill has one, otherwise from the bill date plus a grace
+ * period, which avoids flagging a bill that was only just issued. */
 export async function getOverduePayments(businessId: string, limit = 5) {
   const now = Date.now();
   // daysOverdue = floor((now - billDate) / 1 day) - grace > 0, i.e. the bill is
@@ -824,27 +825,42 @@ export async function getOverduePayments(businessId: string, limit = 5) {
   // (oldest first) returns exactly the rows the old load-everything-then-
   // filter approach did, without reading the rest.
   const oldestAllowed = new Date(now - (OVERDUE_GRACE_DAYS + 1) * DAY_MS);
-  const bills = await db.bill.findMany({
-    where: { businessId, status: { in: ["UNPAID", "PARTIAL"] }, billDate: { lte: oldestAllowed } },
-    orderBy: [{ billDate: "asc" }, { id: "asc" }],
-    take: limit,
-    select: {
-      id: true,
-      billNumber: true,
-      billDate: true,
-      totalAmount: true,
-      paidAmount: true,
-      customer: { select: { id: true, name: true } },
-    },
-  });
+  const unpaid = { businessId, ...LIVE_BILL, status: { in: ["UNPAID", "PARTIAL"] } };
+  const select = {
+    id: true,
+    billNumber: true,
+    billDate: true,
+    dueDate: true,
+    totalAmount: true,
+    paidAmount: true,
+    customer: { select: { id: true, name: true } },
+  } as const;
+  const [undated, dated] = await Promise.all([
+    db.bill.findMany({
+      where: { ...unpaid, dueDate: null, billDate: { lte: oldestAllowed } },
+      orderBy: [{ billDate: "asc" }, { id: "asc" }],
+      take: limit,
+      select,
+    }),
+    db.bill.findMany({
+      where: { ...unpaid, dueDate: { lte: new Date(now - DAY_MS) } },
+      orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+      take: limit,
+      select,
+    }),
+  ]);
+  const daysOverdue = (b: { billDate: Date; dueDate: Date | null }) =>
+    b.dueDate ? Math.floor((now - b.dueDate.getTime()) / DAY_MS) : Math.floor((now - b.billDate.getTime()) / DAY_MS) - OVERDUE_GRACE_DAYS;
 
+  // Both lists are already oldest first, and the sort keeps equals in order.
+  const bills = [...undated, ...dated].sort((a, b) => daysOverdue(b) - daysOverdue(a)).slice(0, limit);
   return bills.map((b) => ({
     billId: b.id,
     billNumber: b.billNumber,
     customerId: b.customer.id,
     customerName: b.customer.name,
     pending: round2(dec(b.totalAmount).minus(dec(b.paidAmount))).toNumber(),
-    daysOverdue: Math.floor((now - b.billDate.getTime()) / DAY_MS) - OVERDUE_GRACE_DAYS,
+    daysOverdue: daysOverdue(b),
   }));
 }
 
@@ -905,14 +921,15 @@ export async function getProfitOverview(businessId: string, range?: DashboardRan
     await Promise.all([
       getWorkTotals(businessId, start, end),
       db.billItem.aggregate({
-        where: { workSessionId: null, bill: { businessId, isDirect: false, billDate: inRange } },
+        where: { workSessionId: null, bill: { businessId, ...LIVE_BILL, isDirect: false, billDate: inRange } },
         _sum: { amount: true },
       }),
-      db.bill.aggregate({ where: { businessId, isDirect: true, billDate: inRange }, _sum: { subtotal: true } }),
+      db.bill.aggregate({ where: { businessId, ...LIVE_BILL, isDirect: true, billDate: inRange }, _sum: { subtotal: true } }),
       db.bill.groupBy({
         by: ["deductTransport", "deductFuel", "deductExtra"],
-        where: { businessId, billDate: inRange },
+        where: { businessId, ...LIVE_BILL, billDate: inRange },
         _sum: {
+          customTotal: true,
           transportCharges: true,
           fuelCharges: true,
           extraCharges: true,
@@ -936,7 +953,7 @@ export async function getProfitOverview(businessId: string, range?: DashboardRan
   // ---- revenue ----
   const rental = hireTotal(await hiresFor(businessId), start, end);
   const workRevenue = round2(dec(work.revenue).plus(rental));
-  const otherBillLines = round2(sum([unlinkedItems._sum.amount, directBills._sum.subtotal]));
+  const otherBillLines = round2(sum([unlinkedItems._sum.amount, directBills._sum.subtotal, ...billCharges.map((c) => c._sum.customTotal)]));
   // A charge deducted from its bill is not income (nor does it lower the work's value, like customer diesel).
   const charges = round2(
     sum(

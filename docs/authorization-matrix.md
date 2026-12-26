@@ -28,7 +28,10 @@ fails if this file is stale. Do not edit by hand.
 | `/api/auth/reset-password` | POST | public — Pre-login; single-use hashed token; rate limited. | - | yes |  |  |  |
 | `/api/auth/sign-out-everywhere` | POST | business owner | session.businessId |  |  |  |  |
 | `/api/auth/verify-pin` | POST | business owner | session.businessId |  |  |  |  |
+| `/api/bills/[id]/branding` | PATCH | business owner | session.businessId |  |  | yes |  |
+| `/api/bills/[id]/cancel` | POST | business owner | session.businessId |  |  | yes |  |
 | `/api/bills/[id]/export` | GET | business owner | session.businessId | yes |  |  |  |
+| `/api/bills/[id]/issue` | POST | business owner | session.businessId |  |  | yes |  |
 | `/api/bills/[id]/payments/[paymentId]` | PATCH | business owner | session.businessId |  |  | yes |  |
 | `/api/bills/[id]/payments/[paymentId]` | DELETE | business owner | session.businessId |  |  | yes |  |
 | `/api/bills/[id]/payments` | POST | business owner | session.businessId |  | yes |  |  |
@@ -67,6 +70,7 @@ fails if this file is stale. Do not edit by hand.
 | `/api/excavators/[id]` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/excavators/[id]` | PATCH | business owner | session.businessId |  |  | yes |  |
 | `/api/excavators/[id]` | DELETE | business owner | session.businessId |  |  | yes |  |
+| `/api/excavators/[id]/service-records/[recordId]` | PATCH | business owner | session.businessId |  |  | yes |  |
 | `/api/excavators/[id]/service-records` | POST | business owner | session.businessId |  |  |  |  |
 | `/api/excavators/[id]/service-tab` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/excavators/[id]/site` | PATCH | business owner | session.businessId |  |  |  |  |
@@ -115,19 +119,31 @@ fails if this file is stale. Do not edit by hand.
 | `/api/operators/options` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/operators` | GET | business owner | session.businessId |  |  |  | yes |
 | `/api/operators` | POST | business owner | session.businessId |  |  |  |  |
+| `/api/quotations/[id]/convert` | POST | business owner | session.businessId |  | yes |  |  |
+| `/api/quotations/[id]` | GET | business owner | session.businessId |  |  |  |  |
+| `/api/quotations/[id]` | PATCH | business owner | session.businessId |  |  | yes |  |
+| `/api/quotations/[id]` | DELETE | business owner | session.businessId |  |  |  |  |
+| `/api/quotations/[id]/status` | POST | business owner | session.businessId |  |  |  |  |
+| `/api/quotations` | GET | business owner | session.businessId |  |  |  | yes |
+| `/api/quotations` | POST | business owner | session.businessId |  | yes | yes |  |
 | `/api/search` | GET | business owner | session.businessId |  |  |  | yes |
 | `/api/service-items` | POST | business owner | session.businessId |  |  |  |  |
 | `/api/settings/app-pin` | POST | business owner | session.businessId |  |  |  |  |
 | `/api/settings/app-pin` | DELETE | business owner | session.businessId |  |  |  |  |
+| `/api/settings/backup/restore` | POST | business owner | session.businessId | yes |  |  |  |
+| `/api/settings/backup` | GET | business owner | session.businessId | yes |  |  |  |
 | `/api/settings/bank-accounts/[id]` | PATCH | business owner | session.businessId |  |  |  |  |
 | `/api/settings/bank-accounts/[id]` | DELETE | business owner | session.businessId |  |  |  |  |
 | `/api/settings/bank-accounts` | POST | business owner | session.businessId |  |  |  |  |
+| `/api/settings/bill-branding` | GET | business owner | session.businessId |  |  |  |  |
+| `/api/settings/bill-branding` | PATCH | business owner | session.businessId |  |  |  |  |
 | `/api/settings/bill-template` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/settings/bill-template` | PATCH | business owner | session.businessId |  |  |  |  |
 | `/api/settings/business-code/regenerate` | POST | business owner | session.businessId |  |  |  |  |
 | `/api/settings/diesel-price` | PATCH | business owner | session.businessId |  |  |  |  |
 | `/api/settings/letterhead` | PATCH | business owner | session.businessId |  |  |  |  |
 | `/api/settings/operator-language` | PATCH | business owner | session.businessId |  |  |  |  |
+| `/api/settings/payment-qr` | PATCH | business owner | session.businessId |  |  |  |  |
 | `/api/settings/profile` | PATCH | business owner | session.businessId |  |  |  |  |
 | `/api/settings` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/settings/service-interval` | GET | business owner | session.businessId |  |  |  |  |
@@ -153,9 +169,16 @@ fails if this file is stale. Do not edit by hand.
 | `/api/support/limits` | POST | support token | businessCode (support only) |  |  |  |  |
 | `/api/support/login` | POST | public — Support console password gate; throttled; 404 when disabled. | - | yes |  |  |  |
 | `/api/support/logout` | POST | public — Revokes the presented support token (token bearer), idempotent. | - |  |  |  |  |
+| `/api/support/plan` | POST | support token | businessCode (support only) |  |  |  |  |
 | `/api/work-requests/[id]/approve` | POST | business owner | session.businessId |  |  |  |  |
 | `/api/work-requests/[id]/reject` | POST | business owner | session.businessId |  |  |  |  |
+| `/api/work-sessions/[id]/photos/[photoId]` | DELETE | business owner | session.businessId |  |  |  |  |
+| `/api/work-sessions/[id]/photos` | POST | business owner | session.businessId |  |  |  |  |
 | `/api/work-sessions/[id]` | PATCH | business owner | session.businessId |  |  | yes |  |
 | `/api/work-sessions/[id]` | DELETE | business owner | session.businessId |  |  | yes |  |
+| `/api/work-sessions/[id]/signature` | POST | business owner | session.businessId |  |  | yes |  |
+| `/api/work-sessions/[id]/signature` | DELETE | business owner | session.businessId |  |  |  |  |
+| `/api/work-sessions/[id]/slip` | GET | business owner | session.businessId |  |  |  |  |
+| `/api/work-sessions/[id]/slip` | PATCH | business owner | session.businessId |  |  | yes |  |
 
-**143** route/method pairs: **129** authenticated, **14** public (each justified above).
+**166** route/method pairs: **152** authenticated, **14** public (each justified above).

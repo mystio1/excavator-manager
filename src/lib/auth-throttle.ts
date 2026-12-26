@@ -72,6 +72,11 @@ export const exportRules = (businessId: string): RateRule[] => [
   { key: `export-day:${businessId}`, limit: 200, windowMs: DAY },
 ];
 
+/** A restore rewrites every record of the business. */
+export const restoreRules = (businessId: string): RateRule[] => [
+  { key: `restore:${businessId}`, limit: 10, windowMs: HOUR },
+];
+
 export const changePasswordRules = (userId: string): RateRule[] => [
   { key: `pw-change:${userId}`, limit: 5, windowMs: 15 * MINUTE },
   { key: `pw-change-day:${userId}`, limit: 20, windowMs: DAY },
