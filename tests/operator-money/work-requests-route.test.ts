@@ -150,6 +150,7 @@ describe("operator portal routes", () => {
       "activeSession",
       "excavator",
       "latestEndMeter",
+      "monthlyReading", // added with month-end readings; older installs ignore it
       "openRequests",
       "operatorLang",
       "recentRequests",

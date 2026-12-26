@@ -119,7 +119,7 @@ export default function BillDetailPage() {
 
         <BillTemplatePicker />
 
-        <Card className="overflow-hidden p-0">
+        <Card className="overflow-hidden p-0 print:rounded-none print:shadow-none! print:border-0!">
           <CardContent className="p-0" id={BILL_PDF_AREA_ID}>
             <BillPreview bill={previewData} />
           </CardContent>

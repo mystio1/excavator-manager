@@ -4,6 +4,7 @@ import { listSiteOptions } from "@/lib/services/sites";
 import { listExcavatorOptions } from "@/lib/services/excavators";
 import { listBankAccounts, getBusinessSettings } from "@/lib/services/settings";
 import { listUnbilledWorkSessions, previewNextNonGstBillNumber } from "@/lib/services/bills";
+import { listTaxOptions } from "@/lib/services/taxes";
 import { json, withApi } from "@/lib/with-api";
 
 export const GET = withApi("bills.new-form", async (req) => {
@@ -29,11 +30,12 @@ export const GET = withApi("bills.new-form", async (req) => {
   const from = searchParams.get("from") ?? undefined;
   const to = searchParams.get("to") ?? undefined;
 
-  const [sessions, bankAccounts, business, nextNonGstNumber] = await Promise.all([
+  const [sessions, bankAccounts, business, nextNonGstNumber, taxes] = await Promise.all([
     listUnbilledWorkSessions(businessId, customerId, { siteId, excavatorId, from, to }),
     listBankAccounts(businessId),
     getBusinessSettings(businessId),
     previewNextNonGstBillNumber(businessId),
+    listTaxOptions(businessId),
   ]);
   const customer = customers.find((c) => c.id === customerId);
 
@@ -65,6 +67,7 @@ export const GET = withApi("bills.new-form", async (req) => {
     bankAccounts,
     businessGstNumber: business.gstNumber,
     nextNonGstNumber,
+    taxes,
     customerName: customer?.name ?? "",
   });
 });

@@ -71,21 +71,25 @@ export const CHECKS = [
   {
     id: "direct-bill-subtotal",
     severity: "error",
-    title: "A direct bill's subtotal equals its bucket + breaker lines",
+    title: "A direct bill's subtotal equals the sum of its tool lines",
     sql: `SELECT b.id FROM "Bill" b
           WHERE b."isDirect"
             AND b."subtotal" <> ROUND(COALESCE(b."bucketHours" * b."bucketRate", 0), 2)
                               + ROUND(COALESCE(b."breakerHours" * b."breakerRate", 0), 2)
+                              + (SELECT COALESCE(SUM(ROUND((x->>'hours')::numeric * (x->>'rate')::numeric, 2)), 0)
+                                 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(b."otherTools") = 'array' THEN b."otherTools" ELSE '[]'::jsonb END) x)
             AND ${SCOPE("b")}`,
   },
   {
     id: "bill-gst-amount",
     severity: "error",
-    title: "GST bills carry CGST+SGST = rate x taxable amount; non-GST bills carry none",
+    title: "GST bills carry CGST+SGST (or IGST) = rate x taxable amount; non-GST bills carry none",
     sql: `SELECT b.id FROM "Bill" b
           WHERE ${SCOPE("b")} AND (
             (b."billType" = 'GST' AND COALESCE(b."gstPercentage", 0) > 0
-              AND COALESCE(b."cgst", 0) + COALESCE(b."sgst", 0) <> ROUND(${TAXABLE} * b."gstPercentage" / 100, 2))
+              AND ${TAX} <> ROUND(${TAXABLE} * b."gstPercentage" / 100, 2))
+            OR (jsonb_typeof(b."taxLines") = 'array'
+              AND ${TAX} <> (SELECT COALESCE(SUM((l->>'tax')::numeric), 0) FROM jsonb_array_elements(b."taxLines") l))
             OR (b."billType" = 'NON_GST' AND ${TAX} <> 0))`,
   },
   {

@@ -95,7 +95,7 @@ const money = (v: unknown) => round2(dec(v as string | number | null)).toNumber(
 const num = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
 
 /** Everything up to and including `val`: one row per work entry with its type and valuation. */
-function entriesCte(scope: Scope): Prisma.Sql {
+export function entriesCte(scope: Scope): Prisma.Sql {
   const b = scope.businessId;
   const siteCond = scope.siteCond ? Prisma.sql`AND ${scope.siteCond}` : Prisma.empty;
   const machineCond = scope.excavatorId ? Prisma.sql`AND s."excavatorId" = ${scope.excavatorId}` : Prisma.empty;
@@ -428,6 +428,7 @@ export async function getMachineEarnings(businessId: string, period: EarningsPer
     buckets,
     machines: machines.map((m) => ({
       ...m,
+      monthlyMode: (byMachine.get(m.id) ?? []).some((h) => h.end === null),
       series: buckets.map((b): MachineEarningsPoint => {
         const p = points.get(`${m.id}|${b.key}`);
         return {
@@ -511,6 +512,11 @@ export type RecordedHours = {
   bucket: number;
   breaker: number;
   other: number;
+  /** The part of `other` with a named tool (e.g. Chaining), per tool. */
+  otherTools: { name: string; hours: number }[];
+  /** Hour-meter readings the unbilled work starts and ends on. */
+  startMeter: number | null;
+  endMeter: number | null;
   /** Already on a bill in the window (any type), so not suggested again. */
   billed: number;
   /** Distinct days with unbilled hours. */
@@ -524,17 +530,26 @@ export async function getRecordedHoursForBilling(
   f: { customerId: string; excavatorId: string; from: string; to: string },
 ): Promise<RecordedHours> {
   const { from, to } = parseRange(f.from, f.to);
-  const rows = await db.$queryRaw<AggRow[]>(Prisma.sql`
+  const where = Prisma.sql`"customerId" = ${f.customerId} AND date >= ${from}::timestamp AND date <= ${to}::timestamp`;
+  const [rows, otherTools] = await Promise.all([
+    db.$queryRaw<AggRow[]>(Prisma.sql`
     ${entriesCte({ businessId, excavatorId: f.excavatorId })}
     SELECT
+      min("startMeter") FILTER (WHERE hours > 0 AND NOT billed AND "startMeter" > 0)::float8 AS "startMeter",
+      max("endMeter") FILTER (WHERE hours > 0 AND NOT billed AND "endMeter" > 0)::float8 AS "endMeter",
       COALESCE(sum(hours) FILTER (WHERE NOT billed AND wtype = 'BUCKET'), 0)::float8 AS bucket,
       COALESCE(sum(hours) FILTER (WHERE NOT billed AND wtype = 'BREAKER'), 0)::float8 AS breaker,
       COALESCE(sum(hours) FILTER (WHERE NOT billed AND wtype = 'OTHER'), 0)::float8 AS other,
       COALESCE(sum(hours) FILTER (WHERE billed), 0)::float8 AS billed,
       (count(DISTINCT date::date) FILTER (WHERE hours > 0 AND NOT billed))::int AS days,
       COALESCE(array_agg(DISTINCT "siteId") FILTER (WHERE hours > 0 AND NOT billed), '{}') AS "siteIds"
-    FROM val
-    WHERE "customerId" = ${f.customerId} AND date >= ${from}::timestamp AND date <= ${to}::timestamp`);
+    FROM val WHERE ${where}`),
+    db.$queryRaw<{ name: string; hours: number }[]>(Prisma.sql`
+    ${entriesCte({ businessId, excavatorId: f.excavatorId })}
+    SELECT min(trim(attachment)) AS name, sum(hours)::float8 AS hours
+    FROM val WHERE ${where} AND NOT billed AND hours > 0 AND wtype = 'OTHER' AND trim(COALESCE(attachment, '')) <> ''
+    GROUP BY lower(trim(attachment)) ORDER BY 1`),
+  ]);
   const r = rows[0] ?? {};
   const siteIds = (r.siteIds as string[] | null) ?? [];
   const sites = siteIds.length
@@ -544,6 +559,9 @@ export async function getRecordedHoursForBilling(
     bucket: num(r.bucket),
     breaker: num(r.breaker),
     other: num(r.other),
+    otherTools: otherTools.map((t) => ({ name: t.name, hours: num(t.hours) })),
+    startMeter: r.startMeter == null ? null : num(r.startMeter),
+    endMeter: r.endMeter == null ? null : num(r.endMeter),
     billed: num(r.billed),
     days: Number(r.days ?? 0),
     sites: sites.map((x) => x.name),

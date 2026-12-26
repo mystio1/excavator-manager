@@ -1,3 +1,4 @@
+import { taxRows } from "@/lib/tax";
 import { formatCurrency } from "@/lib/utils/currency";
 import { summaryTotals, type SummaryRow } from "./summary-rows";
 import type { BillPreviewData } from "./bill-preview";
@@ -32,7 +33,6 @@ export function SummarySheet({ bill, rows, accent }: { bill: BillPreviewData; ro
     { label: "Bucket Charge", amount: bill.bucketCharge },
     { label: "Breaker Charge", amount: bill.breakerCharge },
   ].filter((c) => c.amount > 0);
-  const isGst = bill.billType === "GST" && bill.cgst != null;
   const dieselAdvance = bill.dieselAdvance ?? 0;
 
   return (
@@ -123,12 +123,9 @@ export function SummarySheet({ bill, rows, accent }: { bill: BillPreviewData; ro
               <Line key={c.label} label={`+ ${c.label}`} value={c.amount} />
             ))}
             {bill.discount > 0 && <Line label="− Discount" value={-bill.discount} />}
-            {isGst && (
-              <>
-                <Line label={`+ CGST (${(bill.gstPercentage ?? 0) / 2}%)`} value={bill.cgst ?? 0} />
-                <Line label={`+ SGST (${(bill.gstPercentage ?? 0) / 2}%)`} value={bill.sgst ?? 0} />
-              </>
-            )}
+            {taxRows(bill).map((t) => (
+              <Line key={t.label} label={`+ ${t.label}`} value={t.amount} />
+            ))}
             {dieselAdvance > 0 && (
               <Line label={`− Diesel (${n(bill.dieselLiters ?? 0)} L × ${n(dieselRate)})`} value={-dieselAdvance} />
             )}

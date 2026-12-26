@@ -1,4 +1,4 @@
-import { hiresFor, hireTotal } from "./monthly";
+import { getMonthlyAlerts, hiresFor, hireTotal } from "./monthly";
 import { db } from "@/lib/db";
 import { dec, round2, sum, toNumber } from "@/lib/money";
 import { billTotalsByCustomer } from "@/lib/services/financials";
@@ -173,7 +173,7 @@ export async function getAlerts(businessId: string) {
       getComponentMaintenanceAlerts(businessId),
     ]);
 
-  const alerts: { level: "warning" | "danger"; message: string; href: string }[] = [];
+  const alerts: { level: "warning" | "danger"; message: string; href: string }[] = await getMonthlyAlerts(businessId);
   if (pendingLogsCount > 0) {
     alerts.push({
       level: "warning",
@@ -557,7 +557,7 @@ export async function getDashboardSummary(businessId: string, range?: DashboardR
     pendingApprovalsCount: pendingLogsCount + pendingWorkRequestsCount,
   };
 
-  const alerts: { level: "warning" | "danger"; message: string; href: string }[] = [];
+  const alerts: { level: "warning" | "danger"; message: string; href: string }[] = await getMonthlyAlerts(businessId);
   if (pendingLogsCount > 0) {
     alerts.push({
       level: "warning",

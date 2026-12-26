@@ -3,9 +3,12 @@ import type { Bill, BillItem, Business, BankAccount, Payment } from "@/generated
 import { db } from "@/lib/db";
 import { fail, type ServiceFailure } from "@/lib/api-error";
 import { recordAudit, type AuditActor } from "@/lib/audit";
-import { Decimal, ZERO, dec, gstSplit, lineAmount, paymentStatus, round2, sum } from "@/lib/money";
+import { Decimal, ZERO, dec, lineAmount, paymentStatus, round2, sum } from "@/lib/money";
 import { LEGACY_LIMIT, pageArgs, toPage, type PageParams } from "@/lib/pagination";
 import { isStale, lockBill, lockBusiness, resourceModified, withTx, type Tx } from "@/lib/tx";
+import { NO_BILL_TAX, billTax, checkBillTax, resolveTaxes, type BillTax, type TaxPart, type TaxRef } from "@/lib/services/taxes";
+import { readOtherTools, type DirectTool } from "@/lib/direct-tools";
+import { savedTaxes, type TaxLine, type TaxSnapshot } from "@/lib/tax";
 import type { GenerateBillInput, GenerateSummaryBillInput, UpdateBillInput } from "@/lib/validation/bill";
 import type { GenerateDirectBillInput } from "@/lib/validation/directBill";
 import type { BillPreviewData } from "@/components/bill/bill-preview";
@@ -266,33 +269,64 @@ export function readDiesel(input: DieselInput) {
   };
 }
 
-function gstRate(billType: string, gstPercentage: number | undefined | null) {
-  return billType === "GST" && gstPercentage != null ? round2(gstPercentage) : null;
+/** Charges − discount: the part of a bill taxed by its "Tax on charges". */
+const netCharges = (c: ReturnType<typeof readCharges>) =>
+  sum([c.transportCharges, c.fuelCharges, c.extraCharges, c.bucketCharge, c.breakerCharge]).minus(c.discount);
+
+type AppliedTax = { bill: BillTax; itemTaxes: (TaxSnapshot | null)[]; chargesTax: TaxSnapshot | null };
+
+/** The tax on a bill, looked up and worked out on the server. `items` are the
+ * taxed lines; `charges` is left out when the bill has none. */
+async function applyTax(
+  tx: Tx,
+  businessId: string,
+  input: { billType: string; taxId?: TaxRef; chargesTaxId?: TaxRef },
+  items: { taxId?: TaxRef; amount: Decimal }[],
+  charges: Decimal | null,
+  saved?: TaxSnapshot[],
+): Promise<AppliedTax | ServiceFailure> {
+  if (input.billType !== "GST") return { bill: NO_BILL_TAX, itemTaxes: items.map(() => null), chargesTax: null };
+  const refs = items.map((i) => (i.taxId === undefined ? input.taxId : i.taxId));
+  // Charges follow the first line's tax unless one was chosen for them.
+  const chargesRef = input.chargesTaxId === undefined ? refs[0] : input.chargesTaxId;
+  const taxes = await resolveTaxes(tx, businessId, charges ? [...refs, chargesRef] : refs, saved);
+  if (isFailure(taxes)) return taxes;
+  const itemTaxes = taxes.slice(0, items.length);
+  const chargesTax = charges ? taxes[items.length] : null;
+  const parts: TaxPart[] = items.map((i, n) => ({ tax: itemTaxes[n], amount: i.amount }));
+  if (charges) parts.push({ tax: chargesTax, amount: charges });
+  const bill = billTax(parts);
+  return checkBillTax(parts, bill) ?? { bill, itemTaxes, chargesTax };
 }
 
-/** subtotal + charges − discount, GST on that, and the grand total. Exact
+/** null for "no charges and no discount", so they need no tax. */
+const taxedCharges = (c: ReturnType<typeof readCharges>) =>
+  Object.values(c).some((v) => !v.isZero()) ? netCharges(c) : null;
+
+const jsonOrNull = (value: object | null) => (value === null ? Prisma.DbNull : (value as Prisma.InputJsonValue));
+
+/** The tax columns of a Bill row. */
+const taxColumns = ({ bill, chargesTax }: AppliedTax) => ({
+  gstPercentage: bill.gstPercentage,
+  cgst: bill.cgst,
+  sgst: bill.sgst,
+  igst: bill.igst,
+  taxLines: jsonOrNull(bill.taxLines),
+  chargesTax: jsonOrNull(chargesTax),
+});
+
+/** subtotal + charges − discount, the tax on that, and the grand total. Exact
  * decimal arithmetic, ROUND_HALF_UP to 2 dp (see src/lib/money.ts). */
 export function normalBillTotals(
   subtotal: Decimal,
   charges: ReturnType<typeof readCharges>,
-  billType: string,
-  gstPercentage: number | undefined | null,
+  tax: Decimal,
   /** Diesel supplied by the customer, taken off AFTER tax — it is a payment
    * against the bill, not a reduction of what is being taxed. */
   dieselAdvance: Decimal = ZERO,
 ) {
-  const taxable = sum([
-    subtotal,
-    charges.transportCharges,
-    charges.fuelCharges,
-    charges.extraCharges,
-    charges.bucketCharge,
-    charges.breakerCharge,
-  ]).minus(charges.discount);
-  const rate = gstRate(billType, gstPercentage);
-  const gst = rate ? gstSplit(taxable, rate) : null;
-  const total = round2(taxable.plus(gst?.tax ?? ZERO).minus(dieselAdvance));
-  return { taxable, cgst: gst?.cgst ?? null, sgst: gst?.sgst ?? null, total };
+  const taxable = subtotal.plus(netCharges(charges));
+  return { taxable, total: round2(taxable.plus(tax).minus(dieselAdvance)) };
 }
 
 /** A bill can never total less than zero (the database refuses it too) nor
@@ -481,12 +515,14 @@ export async function createBill(
       if (!attachment || !value || value < 0.01) return fail("CONFLICT", "Every record needs a tool and rate.");
       const rate = round2(value);
       const hours = round2(session.totalHours);
-      lines.push({ session, hours, attachment, rate, amount: lineAmount(hours, rate) });
+      lines.push({ session, hours, attachment, rate, taxId: price?.taxId, amount: lineAmount(hours, rate) });
     }
     const subtotal = sum(lines.map((l) => l.amount));
     const charges = readCharges(input);
     const diesel = readDiesel(input);
-    const totals = normalBillTotals(subtotal, charges, input.billType, input.gstPercentage, diesel.dieselAdvance);
+    const tax = await applyTax(tx, businessId, input, lines, taxedCharges(charges));
+    if (isFailure(tax)) return tax;
+    const totals = normalBillTotals(subtotal, charges, tax.bill.tax, diesel.dieselAdvance);
     const totalFailure = checkTotal(totals.total);
     if (totalFailure) return totalFailure;
 
@@ -507,17 +543,15 @@ export async function createBill(
         subtotal,
         ...charges,
         ...diesel,
-        gstPercentage: gstRate(input.billType, input.gstPercentage),
-        cgst: totals.cgst,
-        sgst: totals.sgst,
-        igst: null,
+        ...taxColumns(tax),
         buyerGstin: input.buyerGstin || null,
         totalAmount: totals.total,
         notes: input.notes || null,
         showCustomerPhone: input.showCustomerPhone,
         letterhead: buildLetterhead(business, bankAccount) as object,
         items: {
-          create: lines.map((l) => ({
+          create: lines.map((l, i) => ({
+            tax: jsonOrNull(tax.itemTaxes[i]),
             excavatorId: l.session.excavatorId,
             workSessionId: l.session.id,
             siteName: input.siteName || l.session.site.name,
@@ -595,7 +629,9 @@ export async function createSummaryBill(
     const subtotal = sum(items.map((i) => i.amount));
     const charges = readCharges(input);
     const diesel = readDiesel(input);
-    const totals = normalBillTotals(subtotal, charges, input.billType, input.gstPercentage, diesel.dieselAdvance);
+    const tax = await applyTax(tx, businessId, input, items.map((l, i) => ({ taxId: input.items[i].taxId, amount: l.amount })), taxedCharges(charges));
+    if (isFailure(tax)) return tax;
+    const totals = normalBillTotals(subtotal, charges, tax.bill.tax, diesel.dieselAdvance);
     const totalFailure = checkTotal(totals.total);
     if (totalFailure) return totalFailure;
 
@@ -616,16 +652,13 @@ export async function createSummaryBill(
         subtotal,
         ...charges,
         ...diesel,
-        gstPercentage: gstRate(input.billType, input.gstPercentage),
-        cgst: totals.cgst,
-        sgst: totals.sgst,
-        igst: null,
+        ...taxColumns(tax),
         buyerGstin: input.buyerGstin || null,
         totalAmount: totals.total,
         notes: input.notes || null,
         showCustomerPhone: input.showCustomerPhone,
         letterhead: buildLetterhead(business, bankAccount) as object,
-        items: { create: items },
+        items: { create: items.map((l, i) => ({ ...l, tax: jsonOrNull(tax.itemTaxes[i]) })) },
       },
       "summary",
     );
@@ -640,9 +673,8 @@ function directBillAmounts(
     bucketRate: number;
     breakerHours: number;
     breakerRate: number;
+    otherTools?: DirectTool[];
     transportCharges: number;
-    billType: string;
-    gstPercentage?: number;
   } & DieselInput,
 ) {
   const bucketHours = round2(input.bucketHours);
@@ -652,26 +684,32 @@ function directBillAmounts(
   const { dieselLiters, dieselPricePerLiter, dieselAdvance } = readDiesel(input);
   const transportCharges = round2(input.transportCharges);
 
-  const subtotal = round2(lineAmount(bucketHours, bucketRate).plus(lineAmount(breakerHours, breakerRate)));
+  const otherTools = (input.otherTools ?? []).map((t) => ({
+    name: t.name,
+    hours: round2(t.hours).toNumber(),
+    rate: round2(t.rate).toNumber(),
+  }));
+
+  const subtotal = sum([
+    lineAmount(bucketHours, bucketRate),
+    lineAmount(breakerHours, breakerRate),
+    ...otherTools.map((t) => lineAmount(t.hours, t.rate)),
+  ]);
   const taxable = round2(subtotal.plus(transportCharges));
-  const rate = gstRate(input.billType, input.gstPercentage);
-  const gst = rate ? gstSplit(taxable, rate) : null;
-  const total = round2(taxable.plus(gst?.tax ?? ZERO).minus(dieselAdvance));
 
   return {
     bucketHours,
     bucketRate,
     breakerHours,
     breakerRate,
+    otherTools: jsonOrNull(otherTools.length ? otherTools : null),
     dieselLiters,
     dieselPricePerLiter,
     dieselAdvance,
     transportCharges,
     subtotal,
     taxable,
-    cgst: gst?.cgst ?? null,
-    sgst: gst?.sgst ?? null,
-    total,
+    totalWith: (tax: Decimal) => round2(taxable.plus(tax).minus(dieselAdvance)),
   };
 }
 
@@ -707,9 +745,13 @@ export async function createDirectBill(
 
     const amounts = directBillAmounts(input);
     if (amounts.taxable.lte(0)) {
-      return fail("VALIDATION_FAILED", "Enter bucket hours, breaker hours, or transport charges");
+      return fail("VALIDATION_FAILED", "Enter hours for a tool, or transport charges");
     }
-    const totalFailure = checkTotal(amounts.total);
+    // One tax for the whole direct bill, transport included.
+    const tax = await applyTax(tx, businessId, input, [{ amount: amounts.taxable }], null);
+    if (isFailure(tax)) return tax;
+    const total = amounts.totalWith(tax.bill.tax);
+    const totalFailure = checkTotal(total);
     if (totalFailure) return totalFailure;
 
     const billNumber = await reserveBillNumber(tx, businessId, input.billType, input.billNumber);
@@ -728,12 +770,9 @@ export async function createDirectBill(
         billDate: new Date(input.billDate),
         subtotal: amounts.subtotal,
         transportCharges: amounts.transportCharges,
-        gstPercentage: gstRate(input.billType, input.gstPercentage),
-        cgst: amounts.cgst,
-        sgst: amounts.sgst,
-        igst: null,
+        ...taxColumns(tax),
         buyerGstin: input.buyerGstin || null,
-        totalAmount: amounts.total,
+        totalAmount: total,
         notes: input.notes || null,
         showCustomerPhone: input.showCustomerPhone,
         isDirect: true,
@@ -744,6 +783,9 @@ export async function createDirectBill(
         bucketRate: amounts.bucketRate,
         breakerHours: amounts.breakerHours,
         breakerRate: amounts.breakerRate,
+        otherTools: amounts.otherTools,
+        startMeter: input.startMeter,
+        endMeter: input.endMeter,
         dieselLiters: amounts.dieselLiters,
         dieselPricePerLiter: amounts.dieselPricePerLiter,
         dieselAdvance: amounts.dieselAdvance,
@@ -812,14 +854,14 @@ export async function updateBill(
       customerId: input.customerId,
       bankAccountId: bankAccount?.id ?? null,
       billDate: new Date(input.billDate),
-      gstPercentage: gstRate(input.billType, input.gstPercentage),
       buyerGstin: input.buyerGstin || null,
       notes: input.notes || null,
       showCustomerPhone: input.showCustomerPhone,
-      igst: null,
       letterhead,
     } satisfies Prisma.BillUncheckedUpdateInput;
 
+    // Taxes already on this bill may stay on it exactly as they were saved.
+    const saved = savedTaxes({ ...bill, items });
     let money: Prisma.BillUncheckedUpdateInput;
     let total: Decimal;
     let itemsWrite: Omit<Prisma.BillItemUncheckedCreateInput, "billId">[] | null = null;
@@ -834,8 +876,10 @@ export async function updateBill(
       const machine = await tx.excavator.findFirst({ where: { id: input.excavatorId, businessId }, select: { id: true } });
       if (!machine) return fail("NOT_FOUND", "Machine not found");
 
-      const amounts = directBillAmounts(input);
-      total = amounts.total;
+      const amounts = directBillAmounts({ ...input, otherTools: input.otherTools ?? readOtherTools(bill.otherTools) });
+      const tax = await applyTax(tx, businessId, input, [{ amount: amounts.taxable }], null, saved);
+      if (isFailure(tax)) return tax;
+      total = amounts.totalWith(tax.bill.tax);
       money = {
         excavatorId: input.excavatorId,
         fromDate: new Date(input.fromDate),
@@ -844,14 +888,17 @@ export async function updateBill(
         bucketRate: amounts.bucketRate,
         breakerHours: amounts.breakerHours,
         breakerRate: amounts.breakerRate,
+        otherTools: amounts.otherTools,
+        // undefined (an app that does not send them) leaves the saved readings.
+        startMeter: input.startMeter,
+        endMeter: input.endMeter,
         dieselLiters: amounts.dieselLiters,
         dieselPricePerLiter: amounts.dieselPricePerLiter,
         dieselAdvance: amounts.dieselAdvance,
         transportCharges: amounts.transportCharges,
         subtotal: amounts.subtotal,
-        cgst: amounts.cgst,
-        sgst: amounts.sgst,
-        totalAmount: amounts.total,
+        ...taxColumns(tax),
+        totalAmount: total,
       };
     } else {
       const inputItems = input.items;
@@ -870,25 +917,33 @@ export async function updateBill(
       // unique index): if a payload repeats a line id, only the first keeps it.
       const linked = new Set<string>();
       const lines = buildSummaryLines(inputItems);
+      const charges = readCharges(input);
+      const tax = await applyTax(
+        tx,
+        businessId,
+        input,
+        lines.map((l, i) => ({ taxId: inputItems[i].taxId, amount: l.amount })),
+        taxedCharges(charges),
+        saved,
+      );
+      if (isFailure(tax)) return tax;
       itemsWrite = lines.map((line, idx) => {
         const lineId = inputItems[idx]?.id;
         const keep = lineId ? existing.get(lineId)?.workSessionId : null;
         const workSessionId = keep && !linked.has(keep) ? keep : null;
         if (workSessionId) linked.add(workSessionId);
-        return { ...line, workSessionId };
+        return { ...line, workSessionId, tax: jsonOrNull(tax.itemTaxes[idx]) };
       });
 
-      const charges = readCharges(input);
       const diesel = readDiesel(input);
       const subtotal = sum(lines.map((l) => l.amount));
-      const totals = normalBillTotals(subtotal, charges, input.billType, input.gstPercentage, diesel.dieselAdvance);
+      const totals = normalBillTotals(subtotal, charges, tax.bill.tax, diesel.dieselAdvance);
       total = totals.total;
       money = {
         ...charges,
         ...diesel,
         subtotal,
-        cgst: totals.cgst,
-        sgst: totals.sgst,
+        ...taxColumns(tax),
         totalAmount: totals.total,
       };
     }
@@ -1131,6 +1186,7 @@ export function toBillPreviewData(bill: NonNullable<Awaited<ReturnType<typeof ge
       hours: toNumOr0(item.hours),
       ratePerHour: toNumOr0(item.ratePerHour),
       amount: toNumOr0(item.amount),
+      taxName: (item.tax as TaxSnapshot | null)?.name ?? null,
     })),
     subtotal: toNumOr0(bill.subtotal),
     transportCharges: toNumOr0(bill.transportCharges),
@@ -1143,6 +1199,7 @@ export function toBillPreviewData(bill: NonNullable<Awaited<ReturnType<typeof ge
     cgst: toNum(bill.cgst),
     sgst: toNum(bill.sgst),
     igst: toNum(bill.igst),
+    taxLines: bill.taxLines as TaxLine[] | null,
     totalAmount: toNumOr0(bill.totalAmount),
     notes: bill.notes,
     letterhead: bill.letterhead as unknown as BillLetterhead,
@@ -1155,6 +1212,9 @@ export function toBillPreviewData(bill: NonNullable<Awaited<ReturnType<typeof ge
     bucketRate: toNum(bill.bucketRate),
     breakerHours: toNum(bill.breakerHours),
     breakerRate: toNum(bill.breakerRate),
+    otherTools: readOtherTools(bill.otherTools),
+    startMeter: toNum(bill.startMeter),
+    endMeter: toNum(bill.endMeter),
     dieselLiters: toNum(bill.dieselLiters),
     dieselPricePerLiter: toNum(bill.dieselPricePerLiter),
     dieselAdvance: toNum(bill.dieselAdvance),

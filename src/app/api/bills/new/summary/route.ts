@@ -4,6 +4,7 @@ import { listSiteOptions } from "@/lib/services/sites";
 import { listExcavatorOptions } from "@/lib/services/excavators";
 import { listBankAccounts, getBusinessSettings } from "@/lib/services/settings";
 import { previewNextNonGstBillNumber } from "@/lib/services/bills";
+import { listTaxOptions } from "@/lib/services/taxes";
 import { json, withApi } from "@/lib/with-api";
 
 /** Everything the Summary Bill / Edit Bill form needs in a single round
@@ -13,13 +14,14 @@ export const GET = withApi("bills.new-summary-form", async () => {
   if (auth.error) return auth.error;
   const { businessId } = auth.session;
 
-  const [customers, sites, excavators, bankAccounts, business, nextNonGstNumber] = await Promise.all([
+  const [customers, sites, excavators, bankAccounts, business, nextNonGstNumber, taxes] = await Promise.all([
     listCustomerOptions(businessId),
     listSiteOptions(businessId),
     listExcavatorOptions(businessId),
     listBankAccounts(businessId),
     getBusinessSettings(businessId),
     previewNextNonGstBillNumber(businessId),
+    listTaxOptions(businessId),
   ]);
 
   return json({
@@ -29,5 +31,6 @@ export const GET = withApi("bills.new-summary-form", async () => {
     bankAccounts,
     businessGstNumber: business.gstNumber,
     nextNonGstNumber,
+    taxes,
   });
 });

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
+import { seedTaxes } from "@/lib/services/taxes";
+import { builtInTaxId } from "@/lib/tax";
 import type { AuditActor } from "@/lib/audit";
 import { allowAuditPurgeInTransaction } from "@/lib/audit";
 
@@ -29,6 +31,7 @@ export async function createTenant(label = "t"): Promise<TestTenant> {
       code: `TST${suffix}`,
     },
   });
+  await seedTaxes(db, business.id);
   const user = await db.user.create({
     data: {
       businessId: business.id,
@@ -55,6 +58,9 @@ export async function createTenant(label = "t"): Promise<TestTenant> {
     siteId: site.id,
   };
 }
+
+/** The id of a built-in tax, e.g. taxOf(t, "gst-18"). */
+export const taxOf = (t: Pick<TestTenant, "businessId">, key: string) => builtInTaxId(t.businessId, key);
 
 /** A completed, unbilled work session (default 8 h) ready to be billed. */
 export async function createCompletedSession(
@@ -109,6 +115,7 @@ export async function cleanupTenant(businessId: string) {
       await tx.billNumberSequence.deleteMany({ where: { businessId } });
       await tx.operatorJoinRequest.deleteMany({ where: { businessId } });
       await tx.idempotencyKey.deleteMany({ where: { businessId } });
+      await tx.taxRate.deleteMany({ where: { businessId } });
       await tx.auditLog.deleteMany({ where: { businessId } });
       await tx.user.deleteMany({ where: { businessId } });
       await tx.business.deleteMany({ where: { id: businessId } });

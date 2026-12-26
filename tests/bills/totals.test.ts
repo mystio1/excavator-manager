@@ -2,7 +2,7 @@ import "./pool";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { createBill, createDirectBill, createSummaryBill, previewNextNonGstBillNumber } from "@/lib/services/bills";
-import { cleanupTenant, createTenant, type TestTenant } from "../helpers/tenant";
+import { cleanupTenant, createTenant, taxOf, type TestTenant } from "../helpers/tenant";
 import { billInput, directInput, failed, makeSessions, ok, summaryInput, uniq } from "./helpers";
 
 /**
@@ -65,7 +65,7 @@ describe("createBill - exact totals", () => {
         billInput(t, [session.id], {
           ratePerHour: 1800.5,
           billType: "GST",
-          gstPercentage: 18,
+          taxId: taxOf(t, "gst-18"),
           billNumber: `GST-${uniq()}`,
         }),
       ),
@@ -90,7 +90,7 @@ describe("createBill - exact totals", () => {
         billInput(t, [session.id], {
           ratePerHour: 100.5,
           billType: "GST",
-          gstPercentage: 5,
+          taxId: taxOf(t, "gst-5"),
           billNumber: `GST-${uniq()}`,
         }),
       ),
@@ -169,7 +169,7 @@ describe("createSummaryBill", () => {
     // + transport 250 - discount 0.53 = 12200.00 ; 12% GST = 1464.00 ; total 13664.00
     const input = summaryInput(t, {
       billType: "GST",
-      gstPercentage: 12,
+      taxId: taxOf(t, "gst-12"),
       billNumber: `GST-${uniq()}`,
       transportCharges: 250,
       discount: 0.53,
@@ -194,7 +194,7 @@ describe("createSummaryBill", () => {
     // 10 x 1000 = 10000 subtotal, 18% GST = 1800, less 40 L x 95 = 3800 diesel
     const input = summaryInput(t, {
       billType: "GST",
-      gstPercentage: 18,
+      taxId: taxOf(t, "gst-18"),
       billNumber: `GST-${uniq()}`,
       dieselLiters: 40,
       dieselPricePerLiter: 95,
@@ -269,7 +269,7 @@ describe("createDirectBill", () => {
           dieselLiters: 20,
           dieselPricePerLiter: 91.35,
           billType: "GST",
-          gstPercentage: 18,
+          taxId: taxOf(t, "gst-18"),
           billNumber: `GST-${uniq()}`,
         }),
       ),

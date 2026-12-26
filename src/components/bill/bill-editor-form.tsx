@@ -3,6 +3,11 @@
 import { useRef, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { BillPreviewDialog } from "./bill-preview-dialog";
+import { taxNameOf } from "./tax-preview";
+import { billedTools, meterValue } from "./other-tools";
+import { BillTaxFields } from "./tax-select";
+import { rowTaxId } from "./editor/bill-math";
+import { taxRows } from "@/lib/tax";
 import { lineAmountRupees } from "./money-preview";
 import { BillHeader } from "./editor/bill-header";
 import { BillItemsSection } from "./editor/bill-items-section";
@@ -50,8 +55,7 @@ export function BillEditorForm({
   const n = (v: string) => Number(v) || 0;
   const machine = (id: string) => options.excavators.find((e) => e.id === id);
   const directMachine = machine(editor.direct.excavatorId);
-  const taxPaise = Math.round(editor.totals.tax * 100);
-  const cgstPaise = Math.round(taxPaise / 2);
+  const isGst = fields.billType === "GST";
 
   return (
     <form ref={formRef} onSubmit={editor.onSubmit} className="flex flex-col gap-4">
@@ -80,6 +84,9 @@ export function BillEditorForm({
             sites={options.sites}
             defaultSite={editor.customerSite}
             onAdd={editor.addQuickFillRows}
+            customerId={fields.customerId}
+            billId={billId}
+            onAddRecorded={editor.addRecordedRows}
           />
           <BillItemsSection
             rows={editor.rows}
@@ -87,6 +94,7 @@ export function BillEditorForm({
             totals={editor.totals}
             ops={editor.rowOps}
             gridRef={editor.gridRef}
+            tax={isGst ? { taxes: editor.taxes, fallback: fields.taxId } : null}
           />
           <ExtraCharges fields={fields} legacy={editor.legacyCharges} onChange={(key, v) => setField(key, v)} />
         </>
@@ -113,12 +121,19 @@ export function BillEditorForm({
         fields={fields}
         onChange={setField}
         onBillTypeChange={editor.setBillType}
+        tax={
+          <BillTaxFields
+            label={isDirect ? "Tax" : "Tax for all rows"}
+            {...editor.taxChoice}
+            rows={taxRows({ billType: fields.billType, taxLines: editor.totals.taxLines })}
+            problem={editor.totals.taxProblem}
+          />
+        }
       />
       <BillSummary
         totals={editor.totals}
         isDirect={isDirect}
         billType={fields.billType}
-        gstPercentage={fields.gstPercentage}
       />
       <SubmitBar
         mode={mode}
@@ -165,6 +180,7 @@ export function BillEditorForm({
                 hours: n(r.hours),
                 ratePerHour: n(r.rate),
                 amount: lineAmountRupees(n(r.hours), n(r.rate)),
+                taxName: taxNameOf(editor.taxes, rowTaxId(r, fields)),
               })),
           subtotal: editor.totals.subtotal,
           transportCharges: n(fields.transport),
@@ -173,9 +189,7 @@ export function BillEditorForm({
           bucketCharge: isDirect ? 0 : n(fields.bucket),
           breakerCharge: isDirect ? 0 : n(fields.breaker),
           discount: isDirect ? 0 : n(fields.discount),
-          gstPercentage: fields.billType === "GST" ? fields.gstPercentage : null,
-          cgst: fields.billType === "GST" ? cgstPaise / 100 : null,
-          sgst: fields.billType === "GST" ? (taxPaise - cgstPaise) / 100 : null,
+          taxLines: isGst ? editor.totals.taxLines : null,
           totalAmount: editor.totals.total,
           notes: fields.notes || null,
           isDirect,
@@ -187,6 +201,9 @@ export function BillEditorForm({
           bucketRate: n(editor.direct.bucketRate),
           breakerHours: n(editor.direct.breakerHours),
           breakerRate: n(editor.direct.breakerRate),
+          otherTools: billedTools(editor.direct.otherTools),
+          startMeter: meterValue(editor.direct.startMeter),
+          endMeter: meterValue(editor.direct.endMeter),
           dieselLiters: n(fields.dieselLiters),
           dieselPricePerLiter: n(fields.dieselRate),
           dieselAdvance: editor.totals.dieselAdvance,

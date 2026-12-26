@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { createSummaryBill, addPayment } from "@/lib/services/bills";
-import { cleanupTenant, createCompletedSession, createTenant, type TestTenant } from "../helpers/tenant";
+import { cleanupTenant, createCompletedSession, createTenant, taxOf, type TestTenant } from "../helpers/tenant";
 import { actAs } from "../bills/session-mock";
 import { ctx, req } from "../bills/route-helpers";
 
@@ -17,6 +17,7 @@ import { PATCH as payPATCH, DELETE as payDELETE } from "@/app/api/bills/[id]/pay
 import { PATCH as customerPATCH, DELETE as customerDELETE } from "@/app/api/customers/[id]/route";
 import { GET as customerDetailGET } from "@/app/api/customers/detail/route";
 import { GET as excavatorGET, PATCH as excavatorPATCH, DELETE as excavatorDELETE } from "@/app/api/excavators/[id]/route";
+import { POST as readingPOST, PATCH as readingPATCH, DELETE as readingDELETE } from "@/app/api/excavators/[id]/monthly-readings/route";
 import { GET as workHistoryGET } from "@/app/api/excavators/[id]/work-history/route";
 import { GET as serviceTabGET } from "@/app/api/excavators/[id]/service-tab/route";
 import { GET as componentGET } from "@/app/api/excavators/[id]/components/[componentId]/route";
@@ -36,6 +37,7 @@ import { GET as operatorDetailGET } from "@/app/api/operators/detail/route";
 import { GET as txGET, POST as txPOST } from "@/app/api/operators/[id]/transactions/route";
 import { PATCH as txPATCH, DELETE as txDELETE } from "@/app/api/operators/[id]/transactions/[transactionId]/route";
 import { PATCH as bankPATCH, DELETE as bankDELETE } from "@/app/api/settings/bank-accounts/[id]/route";
+import { PATCH as taxPATCH } from "@/app/api/settings/taxes/[id]/route";
 import { POST as wrApprovePOST } from "@/app/api/work-requests/[id]/approve/route";
 import { POST as wrRejectPOST } from "@/app/api/work-requests/[id]/reject/route";
 import { POST as joinApprovePOST } from "@/app/api/operators/join-requests/[requestId]/approve/route";
@@ -114,6 +116,12 @@ beforeAll(async () => {
   ids.bankId = (
     await db.bankAccount.create({ data: { businessId: A.businessId, label: "A bank", accountHolderName: "A", accountNumber: "1", ifsc: "X", bankName: "Y" } })
   ).id;
+  ids.hireId = (await db.monthlyHire.create({ data: { businessId: A.businessId, excavatorId: A.excavatorId, rate: 1000, start: new Date("2026-08-01"), startMeter: 0 } })).id;
+  ids.readingId = (
+    await db.monthlyReading.create({
+      data: { businessId: A.businessId, hireId: ids.hireId, periodStart: new Date("2026-08-01"), periodEnd: new Date("2026-08-31"), startMeter: 0, endMeter: 5, hours: 5, hourLimit: 3, extraHours: 2, extraDecision: "PENDING", enteredByType: "OWNER", enteredByName: "A" },
+    })
+  ).id;
   ids.expenseId = (
     await db.excavatorExpense.create({ data: { businessId: A.businessId, excavatorId: A.excavatorId, date: new Date("2026-10-01"), type: "DIESEL", amount: "4500.00" } })
   ).id;
@@ -174,6 +182,11 @@ const WRITES_AND_READS = (): Case[] => [
   c("GET excavator", () => excavatorGET(req("GET", "/x"), ctx({ id: A.excavatorId }))),
   c("PATCH excavator", () => excavatorPATCH(req("PATCH", "/x", { body: { name: "Hijack" } }), ctx({ id: A.excavatorId }))),
   c("DELETE excavator", () => excavatorDELETE(req("DELETE", "/x"), ctx({ id: A.excavatorId }))),
+  c("PATCH monthly hire", () => excavatorPATCH(req("PATCH", "/x?monthly=1", { body: { mode: "start", date: day, rate: 1 } }), ctx({ id: A.excavatorId }))),
+  c("POST monthly reading", () => readingPOST(req("POST", "/x", { body: { hireId: ids.hireId, periodStart: "2026-09-01", endMeter: 5 } }), ctx({ id: A.excavatorId }))),
+  c("PATCH monthly reading", () => readingPATCH(req("PATCH", "/x", { body: { readingId: ids.readingId, charge: false } }), ctx({ id: A.excavatorId }))),
+  c("PATCH monthly reading via own machine", () => readingPATCH(req("PATCH", "/x", { body: { readingId: ids.readingId, charge: false } }), ctx({ id: B.excavatorId }))),
+  c("DELETE monthly reading", () => readingDELETE(req("DELETE", "/x", { body: { readingId: ids.readingId } }), ctx({ id: A.excavatorId }))),
   c("GET work history", () => workHistoryGET(req("GET", "/x"), ctx({ id: A.excavatorId }))),
   c("GET service tab", () => serviceTabGET(req("GET", "/x"), ctx({ id: A.excavatorId }))),
   c("GET component", () => componentGET(req("GET", "/x"), ctx({ id: A.excavatorId, componentId: ids.serviceItemId }))),
@@ -210,6 +223,7 @@ const WRITES_AND_READS = (): Case[] => [
   c("DELETE bank account", () => bankDELETE(req("DELETE", "/x"), ctx({ id: ids.bankId }))),
   // ---- expenses
   c("DELETE expense", () => expenseDELETE(req("DELETE", "/x"), ctx({ id: ids.expenseId }))),
+  c("PATCH tax", () => taxPATCH(req("PATCH", "/x", { body: { isActive: false } }), ctx({ id: taxOf(A, "gst-18") }))),
   // ---- approvals
   c("POST approve work request", () =>
     wrApprovePOST(req("POST", "/x", { body: { newCustomerName: "Evil", siteName: "S", startHourMeter: 0, endHourMeter: 5, attachment: "Bucket" } }), ctx({ id: ids.workRequestId })),
@@ -237,7 +251,7 @@ const WRITES_AND_READS = (): Case[] => [
 ];
 
 async function snapshotA() {
-  const [bill, payment, customer, operator, excavator, session, log, tx, bank, wr, join] = await Promise.all([
+  const [bill, payment, customer, operator, excavator, session, log, tx, bank, wr, join, reading] = await Promise.all([
     db.bill.findUnique({ where: { id: ids.billId } }),
     db.payment.findUnique({ where: { id: ids.paymentId } }),
     db.customer.findUnique({ where: { id: A.customerId } }),
@@ -249,6 +263,7 @@ async function snapshotA() {
     db.bankAccount.findUnique({ where: { id: ids.bankId } }),
     db.operatorWorkRequest.findUnique({ where: { id: ids.workRequestId } }),
     db.operatorJoinRequest.findUnique({ where: { id: ids.joinRequestId } }),
+    db.monthlyReading.findUnique({ where: { id: ids.readingId } }),
   ]);
   const counts = {
     bills: await db.bill.count({ where: { businessId: A.businessId } }),
@@ -258,7 +273,7 @@ async function snapshotA() {
     expenses: await db.excavatorExpense.count({ where: { businessId: A.businessId } }),
     audit: await db.auditLog.count({ where: { businessId: A.businessId } }),
   };
-  return JSON.stringify({ bill, payment, customer, operator, excavator, session, log, tx, bank, wr, join, counts });
+  return JSON.stringify({ bill, payment, customer, operator, excavator, session, log, tx, bank, wr, join, reading, counts });
 }
 
 describe("tenant B cannot reach tenant A through ANY id-addressed endpoint", () => {

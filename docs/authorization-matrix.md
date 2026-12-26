@@ -44,6 +44,7 @@ fails if this file is stale. Do not edit by hand.
 | `/api/bills/preview-context` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/bills` | POST | business owner | session.businessId |  | yes |  |  |
 | `/api/bills` | GET | business owner | session.businessId |  |  |  | yes |
+| `/api/bills/summary/hours` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/bills/summary` | POST | business owner | session.businessId |  | yes | yes |  |
 | `/api/customers/[id]` | PATCH | business owner | session.businessId |  |  | yes |  |
 | `/api/customers/[id]` | DELETE | business owner | session.businessId |  |  |  |  |
@@ -60,6 +61,9 @@ fails if this file is stale. Do not edit by hand.
 | `/api/excavators/[id]/assign-operator` | DELETE | business owner | session.businessId |  |  |  |  |
 | `/api/excavators/[id]/components/[componentId]` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/excavators/[id]/daily-logs` | POST | business owner | session.businessId |  |  |  |  |
+| `/api/excavators/[id]/monthly-readings` | POST | business owner | session.businessId |  |  |  |  |
+| `/api/excavators/[id]/monthly-readings` | PATCH | business owner | session.businessId |  |  |  |  |
+| `/api/excavators/[id]/monthly-readings` | DELETE | business owner | session.businessId |  |  |  |  |
 | `/api/excavators/[id]` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/excavators/[id]` | PATCH | business owner | session.businessId |  |  | yes |  |
 | `/api/excavators/[id]` | DELETE | business owner | session.businessId |  |  | yes |  |
@@ -84,6 +88,7 @@ fails if this file is stale. Do not edit by hand.
 | `/api/operator/home` | GET | operator | session.businessId |  |  |  |  |
 | `/api/operator/language` | POST | operator | session.businessId |  |  |  |  |
 | `/api/operator/layout` | GET | operator | session.businessId |  |  |  |  |
+| `/api/operator/monthly-reading` | POST | operator | session.businessId |  |  |  |  |
 | `/api/operator/work/edit` | POST | operator | session.businessId |  |  |  |  |
 | `/api/operator/work/end` | POST | operator | session.businessId |  |  |  |  |
 | `/api/operator/work/start` | POST | operator | session.businessId |  |  |  |  |
@@ -126,6 +131,9 @@ fails if this file is stale. Do not edit by hand.
 | `/api/settings/profile` | PATCH | business owner | session.businessId |  |  |  |  |
 | `/api/settings` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/settings/service-interval` | GET | business owner | session.businessId |  |  |  |  |
+| `/api/settings/taxes/[id]` | PATCH | business owner | session.businessId |  |  | yes |  |
+| `/api/settings/taxes` | GET | business owner | session.businessId |  |  |  |  |
+| `/api/settings/taxes` | POST | business owner | session.businessId |  |  |  |  |
 | `/api/site-analysis` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/sites/[id]/analysis` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/sites/[id]/daily` | GET | business owner | session.businessId |  |  |  |  |
@@ -150,4 +158,4 @@ fails if this file is stale. Do not edit by hand.
 | `/api/work-sessions/[id]` | PATCH | business owner | session.businessId |  |  | yes |  |
 | `/api/work-sessions/[id]` | DELETE | business owner | session.businessId |  |  | yes |  |
 
-**135** route/method pairs: **121** authenticated, **14** public (each justified above).
+**143** route/method pairs: **129** authenticated, **14** public (each justified above).

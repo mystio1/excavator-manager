@@ -11,6 +11,12 @@ export const OPERATOR_LANG_STORAGE_KEY = "operator-auth-lang";
 type Dict = Record<string, string>;
 
 const en: Dict = {
+  "monthly.title": "Month-End Hour Meter",
+  "monthly.ask": "The month from {from} to {to} is complete. Enter the hour meter reading.",
+  "monthly.previous": "Previous reading",
+  "monthly.reading": "Hour meter reading now",
+  "monthly.save": "Save Reading",
+  "monthly.saving": "Saving...",
   "auth.title": "Operator Portal",
   "auth.tagline": "Excavator Manager",
 
@@ -148,6 +154,12 @@ const en: Dict = {
 };
 
 const hi: Dict = {
+  "monthly.title": "महीने के अंत की मीटर रीडिंग",
+  "monthly.ask": "{from} से {to} तक का महीना पूरा हो गया है। आवर मीटर की रीडिंग डालें।",
+  "monthly.previous": "पिछली रीडिंग",
+  "monthly.reading": "अभी की आवर मीटर रीडिंग",
+  "monthly.save": "रीडिंग सेव करें",
+  "monthly.saving": "सेव हो रहा है...",
   "auth.title": "ऑपरेटर पोर्टल",
   "auth.tagline": "एक्सकेवेटर मैनेजर",
 
@@ -285,6 +297,12 @@ const hi: Dict = {
 };
 
 const mr: Dict = {
+  "monthly.title": "महिनाअखेरची मीटर रीडिंग",
+  "monthly.ask": "{from} ते {to} हा महिना पूर्ण झाला आहे. आवर मीटरची रीडिंग टाका.",
+  "monthly.previous": "मागील रीडिंग",
+  "monthly.reading": "आत्ताची आवर मीटर रीडिंग",
+  "monthly.save": "रीडिंग सेव्ह करा",
+  "monthly.saving": "सेव्ह होत आहे...",
   "auth.title": "ऑपरेटर पोर्टल",
   "auth.tagline": "एक्स्कॅव्हेटर मॅनेजर",
 
@@ -443,6 +461,9 @@ export function ot(lang: OperatorLang, key: string, vars?: Record<string, string
 // layer stays untouched. Falls back to the original English text for any
 // message not yet in this list.
 const hiMessages: Dict = {
+  "This month's reading is already entered.": "इस महीने की रीडिंग पहले ही डाली जा चुकी है।",
+  "The reading cannot be less than the previous reading.": "रीडिंग पिछली रीडिंग से कम नहीं हो सकती।",
+  "That is more hours than the month has. Check the reading.": "यह महीने के कुल घंटों से ज़्यादा है। रीडिंग जांचें।",
   "Wrong mobile number or PIN": "मोबाइल नंबर या पिन गलत है",
   "Enter a valid mobile number": "सही मोबाइल नंबर डालें",
   "Enter your PIN": "अपना पिन डालें",
@@ -487,6 +508,9 @@ const hiMessages: Dict = {
 };
 
 const mrMessages: Dict = {
+  "This month's reading is already entered.": "या महिन्याची रीडिंग आधीच टाकली आहे.",
+  "The reading cannot be less than the previous reading.": "रीडिंग मागील रीडिंगपेक्षा कमी असू शकत नाही.",
+  "That is more hours than the month has. Check the reading.": "हे महिन्याच्या एकूण तासांपेक्षा जास्त आहे. रीडिंग तपासा.",
   "Wrong mobile number or PIN": "मोबाईल नंबर किंवा पिन चुकीचा आहे",
   "Enter a valid mobile number": "योग्य मोबाईल नंबर टाका",
   "Enter your PIN": "तुमचा पिन टाका",

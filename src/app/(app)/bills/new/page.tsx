@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api-client";
+import type { TaxOption } from "@/lib/tax";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { NativeSelect } from "@/components/native-select";
@@ -38,6 +39,7 @@ type FullData = BaseData & {
   bankAccounts: BankAccount[];
   businessGstNumber: string | null;
   nextNonGstNumber: string;
+  taxes: TaxOption[];
   customerName: string;
 };
 
@@ -195,6 +197,7 @@ export default function NewBillPage() {
           bankAccounts={full.bankAccounts}
           businessGstNumber={full.businessGstNumber}
           nextNonGstNumber={full.nextNonGstNumber}
+          taxes={full.taxes}
         />
       </div>
     </div>

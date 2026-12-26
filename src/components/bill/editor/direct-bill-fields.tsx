@@ -4,10 +4,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/native-select";
 import { Field, MachineOptions, MoneyField } from "./form-parts";
+import { MeterFields, OtherToolsFields } from "../other-tools";
 import type { BillFormOptions, DirectFields } from "./types";
 
 /** The fields of a direct bill (hired out by the hour without logged work):
- * machine, period, bucket/breaker hours and rates, and transport. Diesel is
+ * machine, period, each tool's hours and rate, and transport. Diesel is
  * bill-level and lives in its own section (see DieselDeduction). */
 export function DirectBillFields({
   excavators,
@@ -73,8 +74,15 @@ export function DirectBillFields({
             value={direct.breakerRate}
             onChange={(v) => onChange("breakerRate", v)}
           />
-          <MoneyField label="Transport Charges" value={transport} onChange={onTransportChange} className="col-span-2" />
         </div>
+        <OtherToolsFields rows={direct.otherTools} onChange={(v) => onChange("otherTools", v)} />
+        <MeterFields
+          start={direct.startMeter}
+          end={direct.endMeter}
+          onStartChange={(v) => onChange("startMeter", v)}
+          onEndChange={(v) => onChange("endMeter", v)}
+        />
+        <MoneyField label="Transport Charges" value={transport} onChange={onTransportChange} />
       </CardContent>
     </Card>
   );

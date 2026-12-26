@@ -37,7 +37,10 @@ describe("recorded hours for a direct bill", () => {
       from: "2026-09-01",
       to: "2026-09-12",
     });
-    expect(h).toEqual({ bucket: 150, breaker: 20, other: 0, billed: 0, days: 12, sites: ["XYZ Construction Site"] });
+    expect(h).toEqual({
+      bucket: 150, breaker: 20, other: 0, otherTools: [], billed: 0, days: 12, sites: ["XYZ Construction Site"],
+      startMeter: 1000, endMeter: 1170,
+    });
   });
 
   it("leaves out pending / rejected readings, other customers and other businesses", async () => {

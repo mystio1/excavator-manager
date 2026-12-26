@@ -4,6 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { fail, type ErrorCode } from "@/lib/api-error";
 import { recordAudit } from "@/lib/audit";
 import { appUrl } from "@/lib/config";
+import { seedTaxes } from "@/lib/services/taxes";
 import { db } from "@/lib/db";
 import { sendPasswordResetEmail } from "@/lib/email";
 import { logger } from "@/lib/logger";
@@ -63,7 +64,8 @@ export async function registerBusiness(input: z.infer<typeof registerSchema>) {
   const passwordHash = await hashPassword(input.password);
 
   try {
-    const business = await db.business.create({
+    const business = await db.$transaction(async (tx) => {
+      const created = await tx.business.create({
       data: {
         name: input.businessName,
         ownerName: input.ownerName,
@@ -90,6 +92,9 @@ export async function registerBusiness(input: z.infer<typeof registerSchema>) {
           create: DEFAULT_TRANSACTION_CATEGORIES.map((name) => ({ name, isDefault: true })),
         },
       },
+      });
+      await seedTaxes(tx, created.id);
+      return created;
     });
     return { businessId: business.id } as const;
   } catch (err) {

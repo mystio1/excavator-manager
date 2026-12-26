@@ -8,10 +8,13 @@
  * source of truth: it re-validates and recomputes everything on save.
  */
 import { todayLocal } from "@/lib/utils/dates";
-import { fromPaise, gstTaxPaise, lineAmountPaise, lineAmountRupees, toPaise } from "../money-preview";
+import type { RecordedLine } from "@/lib/services/recordedLines";
+import type { TaxOption } from "@/lib/tax";
+import { billedTools, meterProblem, meterValue } from "../other-tools";
+import { otherToolsProblem } from "@/lib/direct-tools";
+import { previewTax, taxIdForServer, type TaxedPart } from "../tax-preview";
+import { fromPaise, lineAmountPaise, lineAmountRupees, toPaise } from "../money-preview";
 import type { BillFields, BillTotals, BillType, DirectFields, QuickFillParams, Row } from "./types";
-
-export const TAX_RATES = [5, 12, 18, 28] as const;
 
 /** Quick Fill creates at most this many days per machine, so a typo'd year
  * cannot freeze the page. */
@@ -42,12 +45,31 @@ export function daysBetween(from: string, to: string): string[] {
 
 export const rowAmount = (r: Pick<Row, "hours" | "rate">): number => lineAmountRupees(num(r.hours), num(r.rate));
 
+/** The tax a row is billed with: its own, or the bill's. */
+export const rowTaxId = (row: Pick<Row, "taxId">, fields: Pick<BillFields, "taxId">): string => row.taxId ?? fields.taxId;
+
+/** The tax on charges and discount: its own, or the first row's. */
+export const chargesTaxId = (rows: Row[], fields: Pick<BillFields, "taxId" | "chargesTaxId">): string =>
+  fields.chargesTaxId ?? (rows[0] ? rowTaxId(rows[0], fields) : fields.taxId);
+
+/** The one tax every row has, or null when they differ. */
+export function commonTaxId(rows: Row[], fields: Pick<BillFields, "taxId">): string | null {
+  const used = new Set(rows.map((r) => rowTaxId(r, fields)));
+  return used.size === 0 ? fields.taxId : used.size === 1 ? [...used][0] : null;
+}
+
+const CHARGE_KEYS = ["transport", "fuel", "extra", "bucket", "breaker", "discount"] as const;
+/** Charges or a discount typed in, so they need a tax of their own. */
+export const hasCharges = (fields: Pick<BillFields, (typeof CHARGE_KEYS)[number]>): boolean =>
+  CHARGE_KEYS.some((k) => toPaise(num(fields[k])) !== 0);
+
 // ---- totals ---------------------------------------------------------------
 
 export function computeTotals(input: {
   isDirect: boolean;
   rows: Row[];
   direct: DirectFields;
+  taxes: TaxOption[];
   fields: Pick<
     BillFields,
     | "transport"
@@ -57,13 +79,14 @@ export function computeTotals(input: {
     | "breaker"
     | "discount"
     | "billType"
-    | "gstPercentage"
+    | "taxId"
+    | "chargesTaxId"
     | "dieselLiters"
     | "dieselRate"
     | "deductDiesel"
   >;
 }): BillTotals {
-  const { isDirect, rows, direct, fields } = input;
+  const { isDirect, rows, direct, fields, taxes } = input;
   let subtotal: number;
   let charges: number;
   let discount = 0;
@@ -74,7 +97,8 @@ export function computeTotals(input: {
   if (isDirect) {
     subtotal =
       lineAmountPaise(num(direct.bucketHours), num(direct.bucketRate)) +
-      lineAmountPaise(num(direct.breakerHours), num(direct.breakerRate));
+      lineAmountPaise(num(direct.breakerHours), num(direct.breakerRate)) +
+      billedTools(direct.otherTools).reduce((s, t) => s + lineAmountPaise(t.hours, t.rate), 0);
     charges = toPaise(num(fields.transport));
   } else {
     subtotal = rows.reduce((s, r) => s + lineAmountPaise(num(r.hours), num(r.rate)), 0);
@@ -87,7 +111,11 @@ export function computeTotals(input: {
     discount = toPaise(num(fields.discount));
   }
   const taxable = subtotal + charges - discount;
-  const tax = fields.billType === "GST" ? gstTaxPaise(taxable, fields.gstPercentage) : 0;
+  const parts: TaxedPart[] = isDirect
+    ? [{ taxId: fields.taxId, paise: taxable }]
+    : rows.map((r) => ({ taxId: rowTaxId(r, fields), paise: lineAmountPaise(num(r.hours), num(r.rate)) }));
+  if (!isDirect && hasCharges(fields)) parts.push({ taxId: chargesTaxId(rows, fields), paise: charges - discount });
+  const { taxPaise: tax, lines: taxLines, problem: taxProblem } = previewTax(fields.billType, parts, taxes);
   // Hours are summed in hundredths so 8.1 + 8.2 reads 16.3, not 16.299999999999997.
   const hours = rows.reduce((s, r) => s + toPaise(num(r.hours)), 0);
   return {
@@ -96,6 +124,8 @@ export function computeTotals(input: {
     discount: fromPaise(discount),
     taxable: fromPaise(taxable),
     tax: fromPaise(tax),
+    taxLines,
+    taxProblem,
     hours: fromPaise(hours),
     dieselAdvance: fromPaise(dieselAdvance),
     total: fromPaise(taxable + tax - dieselAdvance),
@@ -136,6 +166,10 @@ export function submitBlocker(input: {
   return null;
 }
 
+/** The same for the parts only a direct bill has. */
+export const directBlocker = (d: DirectFields): string | null =>
+  otherToolsProblem(billedTools(d.otherTools)) ?? meterProblem(d.startMeter, d.endMeter);
+
 // ---- request body ---------------------------------------------------------
 
 /** The JSON the create (Summary Bill) and edit (PATCH) endpoints take. The
@@ -151,12 +185,13 @@ export function buildPayload(input: {
   // A new non-GST bill is numbered by the server unless the user chose to type
   // a number; whatever sits in the box (say, from a GST bill typed earlier and
   // since switched away from) must not become the number.
+  const isGst = f.billType === "GST";
   const common = {
     customerId: f.customerId,
     billDate: f.billDate,
     billType: f.billType,
     billNumber: numberIsTyped(mode, f) ? f.billNumber.trim() || undefined : undefined,
-    gstPercentage: f.billType === "GST" ? f.gstPercentage : undefined,
+    taxId: isGst ? taxIdForServer(f.taxId) : undefined,
     buyerGstin: f.buyerGstin.trim() || undefined,
     bankAccountId: f.bankAccountId || undefined,
     notes: f.notes.trim() || undefined,
@@ -176,6 +211,9 @@ export function buildPayload(input: {
       bucketRate: num(direct.bucketRate),
       breakerHours: num(direct.breakerHours),
       breakerRate: num(direct.breakerRate),
+      otherTools: billedTools(direct.otherTools),
+      startMeter: meterValue(direct.startMeter),
+      endMeter: meterValue(direct.endMeter),
     };
   }
   return {
@@ -189,7 +227,9 @@ export function buildPayload(input: {
       toDate: r.toDate,
       hours: num(r.hours),
       ratePerHour: num(r.rate),
+      taxId: isGst ? taxIdForServer(rowTaxId(r, f)) : undefined,
     })),
+    chargesTaxId: isGst && hasCharges(f) ? taxIdForServer(chargesTaxId(rows, f)) : undefined,
     fuelCharges: num(f.fuel),
     extraCharges: num(f.extra),
     bucketCharge: num(f.bucket),
@@ -221,6 +261,7 @@ export function newRowFrom(prev: Row | undefined, ctx: RowContext): Row {
     hours: prev?.hours ?? "",
     rate: prev?.rate ?? "",
     attachment: prev?.attachment ?? "",
+    taxId: prev?.taxId,
   };
 }
 
@@ -270,6 +311,47 @@ export function pasteDown(
     next[idx] = { ...next[idx], [col]: v };
   });
   return next;
+}
+
+/** Rows for recorded work: one per day, or one per machine + site + tool + rate over the whole
+ * period. Work a row already covers (same machine and tool on that day) is left out. */
+export function recordedRows(
+  lines: RecordedLine[],
+  existing: Row[],
+  perDay: boolean,
+  makeKey: () => number,
+): { rows: Row[]; added: RecordedLine[] } {
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const added = lines.filter(
+    (l) =>
+      !existing.some(
+        (r) =>
+          r.excavatorId === l.excavatorId &&
+          same(r.attachment, l.attachment) &&
+          same(r.siteName, l.siteName) &&
+          r.fromDate <= l.date &&
+          l.date <= r.toDate,
+      ),
+  );
+  const groups = new Map<string, RecordedLine[]>();
+  for (const l of added) {
+    const key = JSON.stringify([l.excavatorId, l.siteName, l.attachment, l.rate, perDay ? l.date : ""]);
+    groups.set(key, [...(groups.get(key) ?? []), l]);
+  }
+  const rows = [...groups.values()].map((g) => {
+    const dates = g.map((l) => l.date).sort();
+    return {
+      key: makeKey(),
+      excavatorId: g[0].excavatorId,
+      siteName: g[0].siteName,
+      fromDate: dates[0],
+      toDate: dates[dates.length - 1],
+      hours: String(fromPaise(g.reduce((s, l) => s + toPaise(l.hours), 0))),
+      rate: g[0].rate ? String(g[0].rate) : "",
+      attachment: g[0].attachment,
+    };
+  });
+  return { rows, added };
 }
 
 /** The rows Quick Fill adds: one per day per machine, or one per machine for the

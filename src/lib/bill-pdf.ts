@@ -28,6 +28,12 @@ export async function nodeToPdfBlob(node: HTMLElement): Promise<Blob> {
     useCORS: true,
     windowWidth: CAPTURE_WIDTH,
     width: CAPTURE_WIDTH,
+    // Only the photographed copy: without this the node keeps the width its
+    // on-screen column gives it, and a wide table is cut off at the right.
+    onclone: (_doc, copy) => {
+      copy.style.width = `${CAPTURE_WIDTH}px`;
+      copy.style.maxWidth = "none";
+    },
   });
 
   const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });

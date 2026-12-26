@@ -1,13 +1,13 @@
 "use client";
 
-import { useId } from "react";
+import type { ReactNode } from "react";
 import { FileText, Receipt } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/native-select";
 import { cn } from "@/lib/utils";
-import { billNumberEntry, TAX_RATES } from "./bill-math";
-import { ChoiceChip, CheckboxField, Field } from "./form-parts";
+import { billNumberEntry } from "./bill-math";
+import { CheckboxField, Field } from "./form-parts";
 import type { BillFields, BillFormOptions, BillType } from "./types";
 
 const BILL_TYPES: { type: BillType; label: string; icon: typeof FileText }[] = [
@@ -15,7 +15,7 @@ const BILL_TYPES: { type: BillType; label: string; icon: typeof FileText }[] = [
   { type: "GST", label: "GST Bill", icon: FileText },
 ];
 
-/** Bill type and everything that depends on it: GST rate and GSTINs, the bill
+/** Bill type and everything that depends on it: the tax and GSTINs, the bill
  * number (auto, manual or typed), the bank account printed on the bill, the
  * customer-phone toggle and notes. */
 export function TaxSection({
@@ -24,14 +24,16 @@ export function TaxSection({
   fields,
   onChange,
   onBillTypeChange,
+  tax,
 }: {
   mode: "create" | "edit";
   options: Pick<BillFormOptions, "bankAccounts" | "businessGstNumber" | "nextNonGstNumber">;
   fields: BillFields;
   onChange: <K extends keyof BillFields>(key: K, value: BillFields[K]) => void;
   onBillTypeChange: (type: BillType) => void;
+  /** The tax dropdowns, shown on GST bills. */
+  tax: ReactNode;
 }) {
-  const rateLabelId = useId();
   const typedNumber = billNumberEntry(mode, fields.billType) === "typed";
 
   return (
@@ -58,23 +60,7 @@ export function TaxSection({
 
         {fields.billType === "GST" && (
           <div className="flex flex-col gap-4">
-            <div role="group" aria-labelledby={rateLabelId} className="flex flex-col gap-2">
-              <p id={rateLabelId} className="text-sm font-medium">
-                GST Rate
-              </p>
-              <div className="flex gap-2">
-                {TAX_RATES.map((r) => (
-                  <ChoiceChip
-                    key={r}
-                    selected={fields.gstPercentage === r}
-                    onClick={() => onChange("gstPercentage", r)}
-                    className="flex-1 px-1"
-                  >
-                    {r}%
-                  </ChoiceChip>
-                ))}
-              </div>
-            </div>
+            {tax}
             <div className="grid grid-cols-1 gap-4 @min-[420px]:grid-cols-2">
               <Field label="Seller GSTIN">
                 {(id) => <Input id={id} value={options.businessGstNumber ?? "Set in Settings"} disabled className="h-11" />}

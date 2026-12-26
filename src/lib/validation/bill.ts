@@ -4,6 +4,7 @@ import { z } from "zod";
  * request can make the server do; Quick Fill itself caps at 62 days per machine. */
 export const MAX_BILL_ROWS = 1000;
 import { ApiHttpError } from "@/lib/api-error";
+import { MAX_OTHER_TOOLS, otherToolsProblem } from "@/lib/direct-tools";
 
 /** Upper bounds keep every accepted value inside its NUMERIC column (money
  * NUMERIC(14,2), hours NUMERIC(10,2)) so an oversized number is a clean 422
@@ -23,6 +24,38 @@ const dateField = (emptyMessage?: string) =>
     .string()
     .min(1, emptyMessage)
     .refine((v) => !Number.isNaN(new Date(v).getTime()), "Enter a valid date");
+
+/** A tax chosen from the list, by id; null = None. Which taxes are allowed and
+ * what they come to is decided in services/taxes.ts: a rate or an amount sent
+ * by a client is never read. `taxId` on the bill covers every line that does
+ * not name its own; `chargesTaxId` is for charges and discount. */
+export const taxRef = z.string().min(1).max(300).nullable().optional();
+
+const meter = z.number().min(0).max(10_000_000, "That reading is too large").nullable().optional();
+
+/** Direct bills: tools besides Bucket / Breaker, and the hour-meter readings to
+ * print. Left out by an app that does not know them: an edit then keeps what is saved. */
+export const directExtras = {
+  otherTools: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, "Enter a name for every tool").max(60, "That tool name is too long"),
+        hours: hours().min(0.01, "Enter hours for every tool"),
+        rate: money().min(0.01, "Enter a rate for every tool with hours"),
+      }),
+    )
+    .max(MAX_OTHER_TOOLS, `A bill can have at most ${MAX_OTHER_TOOLS} other tools`)
+    .superRefine((tools, ctx) => {
+      const message = otherToolsProblem(tools);
+      if (message) ctx.addIssue({ code: "custom", message });
+    })
+    .optional(),
+  startMeter: meter,
+  endMeter: meter,
+};
+export const metersInOrder = (d: { startMeter?: number | null; endMeter?: number | null }) =>
+  d.startMeter == null || d.endMeter == null || d.endMeter >= d.startMeter;
+export const METER_ORDER_MESSAGE = "The end hour meter is lower than the start";
 
 /** Diesel the customer supplied. It is an advance against the bill, not a
  * charge, so litres x price comes OFF the total — unless the owner turns the
@@ -45,6 +78,7 @@ export const generateBillSchema = z
     sessionPrices: z.record(z.string(), z.object({
       attachment: z.string().trim().min(1),
       ratePerHour: money().min(0.01).multipleOf(0.01),
+      taxId: taxRef,
     })).optional(),
     transportCharges: money().default(0),
     fuelCharges: money().default(0),
@@ -55,7 +89,8 @@ export const generateBillSchema = z
     ...dieselFields,
     billType: z.enum(["GST", "NON_GST"]),
     billNumber: z.string().trim().optional(),
-    gstPercentage: z.coerce.number().min(0).max(28).optional(),
+    taxId: taxRef,
+    chargesTaxId: taxRef,
     buyerGstin: z.string().trim().optional(),
     bankAccountId: z.string().trim().optional(),
     notes: z.string().trim().optional(),
@@ -67,10 +102,6 @@ export const generateBillSchema = z
   .refine((data) => data.billType !== "GST" || !!data.billNumber, {
     message: "Enter a GST bill number",
     path: ["billNumber"],
-  })
-  .refine((data) => data.billType !== "GST" || data.gstPercentage != null, {
-    message: "Select a GST rate",
-    path: ["gstPercentage"],
   });
 
 export type GenerateBillInput = z.infer<typeof generateBillSchema>;
@@ -97,6 +128,7 @@ export const billItemInputSchema = z
     toDate: dateField("Enter a date on every row"),
     hours: hours("Hours must be 0 or more"),
     ratePerHour: money().min(0.01, "Enter a rate on every row"),
+    taxId: taxRef,
   })
   .refine((i) => new Date(i.toDate) >= new Date(i.fromDate), {
     message: "A row's end date is before its start date",
@@ -115,7 +147,8 @@ export const generateSummaryBillSchema = z
     ...dieselFields,
     billType: z.enum(["GST", "NON_GST"]),
     billNumber: z.string().trim().optional(),
-    gstPercentage: z.coerce.number().min(0).max(28).optional(),
+    taxId: taxRef,
+    chargesTaxId: taxRef,
     buyerGstin: z.string().trim().optional(),
     bankAccountId: z.string().trim().optional(),
     notes: z.string().trim().optional(),
@@ -124,10 +157,6 @@ export const generateSummaryBillSchema = z
   .refine((data) => data.billType !== "GST" || !!data.billNumber, {
     message: "Enter a GST bill number",
     path: ["billNumber"],
-  })
-  .refine((data) => data.billType !== "GST" || data.gstPercentage != null, {
-    message: "Select a GST rate",
-    path: ["gstPercentage"],
   });
 
 export type GenerateSummaryBillInput = z.infer<typeof generateSummaryBillSchema>;
@@ -147,7 +176,8 @@ export const updateBillSchema = z
     ...chargeFields,
     ...dieselFields,
     billType: z.enum(["GST", "NON_GST"]),
-    gstPercentage: z.coerce.number().min(0).max(28).optional(),
+    taxId: taxRef,
+    chargesTaxId: taxRef,
     buyerGstin: z.string().trim().optional(),
     bankAccountId: z.string().trim().optional(),
     notes: z.string().trim().optional(),
@@ -160,15 +190,13 @@ export const updateBillSchema = z
     bucketRate: money().default(0),
     breakerHours: hours().default(0),
     breakerRate: money().default(0),
+    ...directExtras,
     expectedVersion: z.number().int().min(0).optional(),
     reason: z.string().trim().max(500).optional(),
   })
   .refine(d => !d.bucketHours || d.bucketRate >= 0.01, { message: "Enter the Bucket rate" })
   .refine(d => !d.breakerHours || d.breakerRate >= 0.01, { message: "Enter the Breaker rate" })
-  .refine((data) => data.billType !== "GST" || data.gstPercentage != null, {
-    message: "Select a GST rate",
-    path: ["gstPercentage"],
-  });
+  .refine(metersInOrder, { message: METER_ORDER_MESSAGE });
 
 export type UpdateBillInput = z.infer<typeof updateBillSchema>;
 
@@ -233,5 +261,20 @@ export const directBillHoursQuerySchema = z
     excavatorId: z.string().trim().min(1).max(128),
     from: isoDay,
     to: isoDay,
+  })
+  .refine((q) => q.from <= q.to, "'From' must be on or before 'To'");
+
+/** GET /api/bills/summary/hours: the same for several machines of a Summary Bill.
+ * `billId` is the bill being edited, if any. */
+export const summaryBillHoursQuerySchema = z
+  .object({
+    customerId: z.string().trim().min(1).max(128),
+    machineIds: z
+      .string()
+      .transform((v) => [...new Set(v.split(",").filter(Boolean))])
+      .pipe(z.array(z.string().max(128)).min(1).max(100)),
+    from: isoDay,
+    to: isoDay,
+    billId: z.string().trim().min(1).max(128).optional(),
   })
   .refine((q) => q.from <= q.to, "'From' must be on or before 'To'");

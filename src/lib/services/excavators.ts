@@ -29,6 +29,7 @@ export async function listExcavators(businessId: string) {
         },
         currentOperator: { select: { id: true, name: true } },
         currentSite: { select: { name: true } },
+        monthlyHires: { where: { end: null }, take: 1, select: { id: true } },
         serviceRecords: latestBasic,
       },
     }),
@@ -55,6 +56,7 @@ export async function listExcavators(businessId: string) {
       model: excavator.model,
       currentHourMeter: excavator.currentHourMeter,
       status: excavator.status,
+      monthlyMode: excavator.monthlyHires.length > 0,
       currentCustomer: activeWork?.customer.name ?? null,
       // A running job's site takes priority (it's what's actually happening
       // right now); otherwise fall back to the machine's stable admin-set

@@ -6,16 +6,25 @@ import { mutate } from "swr";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import { useApiForm } from "@/lib/use-api-form";
 import { useIdempotencyKey } from "../use-idempotency-key";
+import { defaultTaxId, optionsForEdit } from "../tax-preview";
+import { fromPaise, toPaise } from "../money-preview";
+import type { RecordedLines } from "@/lib/services/recordedLines";
 import { siteRateFor, sitesForCustomer } from "../site-defaults";
 import {
   buildPayload,
+  chargesTaxId,
+  commonTaxId,
   computeTotals,
+  directBlocker,
   fromDatePatch,
+  hasCharges,
   machinePatch,
   newRowFrom,
   parseNumberPaste,
   pasteDown,
+  num,
   quickFillRows,
+  recordedRows,
   submitBlocker,
   todayIso,
   type RowContext,
@@ -77,6 +86,12 @@ export function useBillEditor({
     today: todayIso(),
   });
 
+  // Editing keeps the bill's own saved taxes on offer beside today's list.
+  const taxes = useMemo(
+    () => optionsForEdit(initial?.savedTaxes ?? [], options.taxes),
+    [initial?.savedTaxes, options.taxes],
+  );
+
   const defaultBank = (type: BillType) =>
     options.bankAccounts.find((b) => (type === "GST" ? b.isDefaultForGst : b.isDefaultForNonGst))?.id ?? "";
 
@@ -90,7 +105,8 @@ export function useBillEditor({
     breaker: String(initial?.breakerCharge || ""),
     discount: String(initial?.discount || ""),
     billType: initial?.billType ?? "NON_GST",
-    gstPercentage: initial?.gstPercentage ?? 18,
+    taxId: initial?.taxId ?? defaultTaxId(taxes),
+    chargesTaxId: initial?.chargesTaxId,
     manualNumber: false,
     billNumber: initial?.billNumber ?? "",
     buyerGstin: initial?.buyerGstin ?? "",
@@ -131,6 +147,9 @@ export function useBillEditor({
     bucketHours: String(initial?.bucketHours || ""),
     bucketRate: String(initial?.bucketRate || ""),
     breakerHours: String(initial?.breakerHours || ""),
+    otherTools: (initial?.otherTools ?? []).map((t, key) => ({ key, name: t.name, hours: String(t.hours), rate: String(t.rate) })),
+    startMeter: String(initial?.startMeter ?? ""),
+    endMeter: String(initial?.endMeter ?? ""),
     breakerRate: String(initial?.breakerRate || ""),
   }));
   const setDirectField = <K extends keyof DirectFields>(key: K, value: DirectFields[K]) =>
@@ -147,6 +166,7 @@ export function useBillEditor({
       hours: String(i.hours),
       rate: String(i.ratePerHour),
       attachment: i.attachment,
+      taxId: i.taxId,
     })),
   );
 
@@ -212,17 +232,50 @@ export function useBillEditor({
   const addQuickFillRows = (params: QuickFillParams): string | null => {
     const result = quickFillRows(params, rowContext());
     if ("error" in result) return result.error;
-    setRows((prev) => [...prev, ...result.rows.map(withAutoRate)]);
+    setRows((prev) => [...prev, ...result.rows.map((r) => withAutoRate({ ...r, taxId: prev.at(-1)?.taxId }))]);
+    return null;
+  };
+
+  /** Adds the work recorded for the chosen machines and dates, and its diesel litres. */
+  const [dieselDays, setDieselDays] = useState<ReadonlySet<string>>(new Set());
+  const addRecordedRows = (recorded: RecordedLines, perDay: boolean): string | null => {
+    const result = recordedRows(recorded.lines, rows, perDay, () => keyRef.current++);
+    if (result.rows.length === 0) return "This recorded work is already on the bill";
+    setRows([...rows, ...result.rows.map((r) => withAutoRate({ ...r, taxId: rows.at(-1)?.taxId }))]);
+    // A day's diesel is counted once, however often its machine is added.
+    const day = (d: { excavatorId: string; date: string }) => `${d.excavatorId}|${d.date}`;
+    const machines = new Set(result.added.map((l) => l.excavatorId));
+    const diesel = recorded.diesel.filter((d) => machines.has(d.excavatorId) && !dieselDays.has(day(d)));
+    if (diesel.length > 0) {
+      setDieselDays(new Set([...dieselDays, ...diesel.map(day)]));
+      const litres = diesel.reduce((s, d) => s + toPaise(d.litres), toPaise(num(fields.dieselLiters)));
+      setField("dieselLiters", String(fromPaise(litres)));
+    }
     return null;
   };
 
   // ---- derived -------------------------------------------------------------
 
   const totals = useMemo(
-    () => computeTotals({ isDirect, rows, direct, fields }),
-    [isDirect, rows, direct, fields],
+    () => computeTotals({ isDirect, rows, direct, fields, taxes }),
+    [isDirect, rows, direct, fields, taxes],
   );
-  const blocker = submitBlocker({ mode, isDirect, fields, rows });
+  const blocker = submitBlocker({ mode, isDirect, fields, rows }) ?? (isDirect ? directBlocker(direct) : null) ?? totals.taxProblem;
+
+  /** One tax for the whole bill: every row, and the charges with them. */
+  const setTaxForAll = (taxId: string) => {
+    setFields((f) => ({ ...f, taxId, chargesTaxId: undefined }));
+    setRows((prev) => prev.map((r) => ({ ...r, taxId: undefined })));
+  };
+  const taxChoice = {
+    taxes,
+    value: isDirect ? fields.taxId : commonTaxId(rows, fields),
+    onChange: setTaxForAll,
+    charges:
+      !isDirect && hasCharges(fields)
+        ? { value: chargesTaxId(rows, fields), onChange: (v: string) => setField("chargesTaxId", v) }
+        : null,
+  };
 
   // ---- submit --------------------------------------------------------------
 
@@ -283,7 +336,10 @@ export function useBillEditor({
     rowOps,
     gridRef,
     addQuickFillRows,
+    addRecordedRows,
     totals,
+    taxes,
+    taxChoice,
     blocker,
     canSubmit: blocker === null,
     legacyCharges,

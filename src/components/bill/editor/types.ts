@@ -1,5 +1,8 @@
 /** Shapes shared by the bill editor's hook, math and components. */
 
+import type { TaxLine, TaxOption } from "@/lib/tax";
+import type { DirectTool } from "@/lib/direct-tools";
+import type { OtherToolRow } from "../other-tools";
 import type { SiteOption } from "../site-defaults";
 
 export type BillType = "GST" | "NON_GST";
@@ -17,6 +20,8 @@ export type BillFormOptions = {
   bankAccounts: { id: string; label: string; isDefaultForGst: boolean; isDefaultForNonGst: boolean }[];
   businessGstNumber: string | null;
   nextNonGstNumber: string;
+  /** The taxes a GST bill may use (Settings > GST Tax List). */
+  taxes: TaxOption[];
 };
 
 export type BillFormInitial = {
@@ -26,7 +31,11 @@ export type BillFormInitial = {
   billDate: string;
   billNumber: string;
   billType: BillType;
-  gstPercentage: number | null;
+  /** Taxes saved inside this bill; they stay available even if since changed or turned off. */
+  savedTaxes: TaxOption[];
+  /** Direct bills: the one tax. Other bills: undefined. */
+  taxId?: string;
+  chargesTaxId?: string;
   buyerGstin: string;
   bankAccountId: string;
   notes: string;
@@ -49,6 +58,7 @@ export type BillFormInitial = {
     toDate: string;
     hours: number;
     ratePerHour: number;
+    taxId?: string;
   }[];
   // Direct bills only
   excavatorId: string;
@@ -58,6 +68,9 @@ export type BillFormInitial = {
   bucketRate: number;
   breakerHours: number;
   breakerRate: number;
+  otherTools: DirectTool[];
+  startMeter: number | null;
+  endMeter: number | null;
 };
 
 /** One line of the grid. Numbers are kept as the strings the user typed. */
@@ -73,6 +86,8 @@ export type Row = {
   hours: string;
   rate: string;
   attachment: string;
+  /** This row's tax; absent = the bill's tax (`fields.taxId`). */
+  taxId?: string;
 };
 
 /** Grid columns that take part in Enter-to-move-down. */
@@ -89,7 +104,10 @@ export type BillFields = {
   breaker: string;
   discount: string;
   billType: BillType;
-  gstPercentage: number;
+  /** Tax of every row that has none of its own (dropdown value). */
+  taxId: string;
+  /** Tax on charges and discount; absent = the first row's tax. */
+  chargesTaxId?: string;
   manualNumber: boolean;
   billNumber: string;
   buyerGstin: string;
@@ -111,6 +129,9 @@ export type DirectFields = {
   bucketRate: string;
   breakerHours: string;
   breakerRate: string;
+  otherTools: OtherToolRow[];
+  startMeter: string;
+  endMeter: string;
 };
 
 /** Everything below is in rupees (hours for `hours`), already rounded to paise. */
@@ -121,6 +142,9 @@ export type BillTotals = {
   discount: number;
   taxable: number;
   tax: number;
+  taxLines: TaxLine[];
+  /** Why the tax can't be saved yet, or null. */
+  taxProblem: string | null;
   hours: number;
   dieselAdvance: number;
   total: number;
@@ -136,6 +160,9 @@ export type QuickFillParams = {
   attachment: string;
   perDay: boolean;
 };
+
+/** GST bills: the taxes on offer and the tax of rows without their own. null = no Tax column. */
+export type RowTax = { taxes: TaxOption[]; fallback: string } | null;
 
 export type RowOps = {
   update: (key: number, patch: Partial<Row>) => void;

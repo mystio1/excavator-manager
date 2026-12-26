@@ -14,6 +14,8 @@ import { StartWorkDialog } from "../start-work-dialog";
 import { EndWorkDialog } from "../end-work-dialog";
 import { EditWorkDialog } from "../edit-work-dialog";
 import { DieselOnlyDialog } from "../diesel-only-dialog";
+import { MonthlyReadingCard } from "../monthly-reading-card";
+import type { DueReading } from "@/lib/services/monthly";
 import { OperatorLanguageSwitcher } from "../operator-language-switcher";
 
 type DailyLog = {
@@ -68,6 +70,8 @@ type HomeData = {
   /** End meter from the most recent non-rejected daily log (pending included).
    * Use this as the default start reading for a new daily log submission. */
   latestEndMeter: number;
+  /** The month-end reading a monthly hire is waiting for. */
+  monthlyReading?: DueReading | null;
 };
 
 export default function OperatorHomePage() {
@@ -84,7 +88,7 @@ export default function OperatorHomePage() {
     );
   }
 
-  const { operatorLang: lang, excavator, activeSession, openRequests, recentRequests, latestEndMeter } = data;
+  const { operatorLang: lang, excavator, activeSession, openRequests, recentRequests, latestEndMeter, monthlyReading } = data;
   const t = (key: string, vars?: Record<string, string | number>) => ot(lang, key, vars);
 
   const LOG_STATUS_BADGE: Record<string, { label: string; className: string }> = {
@@ -135,6 +139,7 @@ export default function OperatorHomePage() {
           </CardContent>
         </Card>
 
+        {monthlyReading && <MonthlyReadingCard due={monthlyReading} lang={lang} />}
         <SubmitReadingDialog workSessionId={activeSession.id} currentHourMeter={latestEndMeter ?? excavator.currentHourMeter} lang={lang} />
         <DieselOnlyDialog lang={lang} />
 
@@ -198,6 +203,8 @@ export default function OperatorHomePage() {
           </div>
         </CardContent>
       </Card>
+
+      {monthlyReading && <MonthlyReadingCard due={monthlyReading} lang={lang} />}
 
       {/* Hide Start Work when an active job is already running (the End Work button is on the job card). */}
       {!openRequests.some((r) => r.status === "ACTIVE") && (
