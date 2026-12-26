@@ -12,7 +12,7 @@ import { amountInWords } from "@/lib/utils/numberToWords";
 export type BillRow = {
   sr: string;
   text: string;
-  /** Smaller second line: dates, site, tax. */
+  /** Smaller second line: site, tax. */
   note?: string;
   hours?: string;
   rate?: string;
@@ -44,6 +44,27 @@ export const chargesOf = (b: Omit<Bill, "items">, deducted = false) =>
     { label: "Breaker Charge", amount: b.breakerCharge, deduct: false },
   ].filter((c) => c.amount > 0 && !!c.deduct === deducted);
 
+const joined = (names: (string | null | undefined)[]) => [...new Set(names.filter(Boolean))].join(", ");
+
+/** One machine's work as an overview: a line per tool with its total hours (split only where the
+ * rate or the printed tax differs). Day-by-day rows belong to the Daily Summary template. */
+function toolTotals(items: Bill["items"], byTax: boolean) {
+  const groups = new Map<string, Bill["items"]>();
+  for (const i of items) {
+    const key = JSON.stringify([(i.attachment || "Other").trim().toLowerCase(), i.ratePerHour, byTax ? (i.taxName ?? null) : null]);
+    groups.set(key, [...(groups.get(key) ?? []), i]);
+  }
+  return [...groups.values()].map((g) => ({
+    tool: g[0].attachment || "Other",
+    rate: g[0].ratePerHour,
+    taxName: g[0].taxName,
+    sites: joined(g.map((i) => i.siteName)),
+    hours: cents(g.reduce((s, i) => s + i.hours, 0)),
+    // The saved line amounts, so the lines always add up to the bill's total.
+    amount: cents(g.reduce((s, i) => s + i.amount, 0)),
+  }));
+}
+
 export function billRows(bill: Bill): BillRow[] {
   const rows: BillRow[] = [];
   let sr = 0;
@@ -65,10 +86,13 @@ export function billRows(bill: Bill): BillRow[] {
     const manyTaxes = !!bill.taxLines && new Set(bill.items.map((i) => i.taxName ?? null)).size > 1;
     for (const [machine, items] of machines) {
       rows.push({ sr: "*", text: machine });
-      for (const i of items) {
-        const note = [period(i.fromDate, i.toDate), manySites && i.siteName, manyTaxes && (i.taxName ?? "No tax")];
-        line(`${i.attachment || "Other"} Hours`, i.hours, i.ratePerHour, i.amount, note.filter(Boolean).join(" · "));
+      for (const t of toolTotals(items, manyTaxes)) {
+        const note = [manySites && t.sites, manyTaxes && (t.taxName ?? "No tax")].filter(Boolean).join(" · ");
+        line(`${t.tool} Hours`, t.hours, t.rate, t.amount, note || undefined);
       }
+      const from = new Date(Math.min(...items.map((i) => i.fromDate.getTime())));
+      const to = new Date(Math.max(...items.map((i) => i.toDate.getTime())));
+      rows.push({ sr: ".", text: period(from, to) });
     }
   }
   for (const c of chargesOf(bill)) {

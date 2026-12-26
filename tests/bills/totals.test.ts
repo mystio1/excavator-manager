@@ -264,6 +264,33 @@ describe("createSummaryBill", () => {
   });
 });
 
+describe("standard bill layout", () => {
+  it("prints each tool's total hours once, with the whole period, however many days were billed", async () => {
+    const day = (date: string, attachment: string, hours: number, ratePerHour: number) =>
+      ({ attachment, excavatorId: t.excavatorId, siteName: "Site A", fromDate: date, toDate: date, hours, ratePerHour });
+    const input = summaryInput(t, {
+      items: [
+        day("2026-10-03", "Bucket", 4.1, 1000.33),
+        day("2026-10-01", "Bucket", 4.2, 1000.33),
+        day("2026-10-02", "bucket", 3.7, 1000.33),
+        day("2026-10-04", "Breaker", 4, 1800),
+        day("2026-10-04", "Bucket", 1, 1100),
+      ],
+    });
+    const { bill } = ok(await createSummaryBill(t.businessId, t.actor, input));
+    const print = toBillPreviewData((await getBillDetail(t.businessId, bill.id))!);
+    const rows = billRows(print);
+    expect(rows.slice(1).map((r) => [r.sr, r.text, r.hours, r.rate])).toEqual([
+      ["1", "Bucket Hours", "12", "1,000.33"],
+      ["2", "Breaker Hours", "4", "1,800.00"],
+      ["3", "Bucket Hours", "1", "1,100.00"],
+      [".", "(01-10-2026 To 04-10-2026)", undefined, undefined],
+    ]);
+    const printed = rows.reduce((sum, r) => sum + Math.round(Number((r.amount ?? "0").replace(/,/g, "")) * 100), 0);
+    expect(printed).toBe(Math.round(print.subtotal * 100));
+  });
+});
+
 describe("charges deducted from the total", () => {
   const items = [
     { attachment: "Bucket", excavatorId: "", siteName: "Site A", fromDate: "2026-10-01", toDate: "2026-10-01", hours: 10, ratePerHour: 1000 },
