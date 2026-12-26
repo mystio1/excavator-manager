@@ -31,7 +31,7 @@ import { MissingRateAlert, type MissingRateSites } from "@/components/missing-ra
 import { AlertBanner } from "@/components/dashboard/alert-banner";
 import { MonthlyBarChart } from "@/components/dashboard/monthly-bar-chart";
 import { HoursDetailButton } from "@/components/dashboard/hours-detail-button";
-import { TotalDetailButton } from "@/components/dashboard/total-detail-button";
+import { PendingDetailButton, RevenueDetailButton, TotalDetailButton } from "@/components/dashboard/total-detail-button";
 import { ProfitOverview } from "@/components/dashboard/profit-overview";
 import { ProfitDetailButton } from "@/components/dashboard/profit-detail-button";
 import { CollectionSummary } from "@/components/dashboard/collection-summary";
@@ -153,6 +153,17 @@ export default function DashboardPage() {
           value={formatCurrencyCompact(cards.revenueThisMonth)}
           exactValue={formatCurrency(cards.revenueThisMonth)}
           trendPct={cards.revenueTrendPct}
+          action={
+            cards.totalAmountDetail && (
+              <RevenueDetailButton
+                name={isThisMonth ? "Monthly Revenue" : "Revenue"}
+                detail={cards.totalAmountDetail}
+                revenue={cards.revenueThisMonth}
+                total={cards.totalAmountInRange}
+                periodLabel={periodLabel}
+              />
+            )
+          }
           accent="success"
         />
         <SummaryCard
@@ -182,15 +193,24 @@ export default function DashboardPage() {
           }
           accent="premium"
         />
-        <Link href="/site-analysis" className="block">
-          <SummaryCard
-            icon={Hourglass}
-            label="Pending Amount"
-            value={formatCurrencyCompact(cards.pendingAmountInRange ?? cards.pendingAmount)}
-            exactValue={formatCurrency(cards.pendingAmountInRange ?? cards.pendingAmount)}
-            accent="danger"
-          />
-        </Link>
+        {/* Not a link itself: a button cannot sit inside one. Its Detail links to Site Analysis. */}
+        <SummaryCard
+          icon={Hourglass}
+          label="Pending Amount"
+          value={formatCurrencyCompact(cards.pendingAmountInRange ?? cards.pendingAmount)}
+          exactValue={formatCurrency(cards.pendingAmountInRange ?? cards.pendingAmount)}
+          action={
+            cards.totalAmountDetail && (
+              <PendingDetailButton
+                detail={cards.totalAmountDetail}
+                pending={cards.pendingAmountInRange}
+                customers={[...paymentCollection.partialCustomers, ...paymentCollection.overdueCustomers]}
+                periodLabel={periodLabel}
+              />
+            )
+          }
+          accent="danger"
+        />
         <SummaryCard
           icon={Clock}
           label={isThisMonth ? "Hours This Month" : "Hours Worked"}

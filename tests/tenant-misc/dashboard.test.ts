@@ -380,6 +380,12 @@ describe("the date filter reaches every figure", () => {
       expect(d).toMatchObject({ billsCount: 2, billed: 1298, billedBeforeGst: 1100, gst: 198, paid: 180 });
       expect(d.billed + d.rental + d.unbilled).toBe(c.totalAmountInRange);
       expect(c.totalAmountInRange - d.paid).toBe(c.pendingAmountInRange);
+      // Revenue's Detail, and Pending's: what the customers listed owe is the unpaid part of the bills.
+      expect(d.billed + d.rental).toBe(c.revenueThisMonth);
+      const owed = await getPaymentCollectionStatus(g.businessId, range("2025-09-01", "2025-09-30"));
+      const listed = [...owed.partialCustomers, ...owed.overdueCustomers].reduce((n, x) => n + x.pending, 0);
+      expect(listed).toBe(d.billed - d.paid);
+      expect(listed + d.rental + d.unbilled).toBe(c.pendingAmountInRange);
     } finally {
       await cleanupTenant(g.businessId);
     }
