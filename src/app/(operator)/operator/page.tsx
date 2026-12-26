@@ -317,6 +317,9 @@ export default function OperatorHomePage() {
                       currentHourMeter={excavator.currentHourMeter}
                       startDate={req.startDate}
                       attachment={req.attachment}
+                      dieselLiters={req.dieselLiters}
+                      dieselDate={req.dieselDate}
+                      notes={req.notes}
                       lang={lang}
                     />
                   </div>
@@ -330,7 +333,10 @@ export default function OperatorHomePage() {
                       startDate={req.startDate}
                       endDate={req.endDate}
                       attachment={req.attachment}
-                      triggerLabel={t("edit.resubmit")}
+                      dieselLiters={req.dieselLiters}
+                      dieselDate={req.dieselDate}
+                      notes={req.notes}
+                      resubmitting
                       lang={lang}
                     />
                   </div>

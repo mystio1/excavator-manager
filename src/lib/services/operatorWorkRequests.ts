@@ -156,6 +156,9 @@ export async function endOperatorWork(
 
     // The tool is compulsory: it may be supplied now, but a job that already
     // has one never needs it again.
+    if (request.status === "ACTIVE" && request.attachment && input.attachment && input.attachment !== request.attachment) {
+      return fail("VALIDATION_FAILED", "The tool can't be changed while ending work. Use Edit to correct it.");
+    }
     const attachment = input.attachment ?? request.attachment;
     if (!attachment) return fail("VALIDATION_FAILED", TOOL_REQUIRED_MESSAGE);
 
@@ -172,6 +175,11 @@ export async function endOperatorWork(
         submittedAt: new Date(),
         attachment,
         endHourMeter,
+        ...(input.dieselLiters !== undefined &&
+          (input.dieselLiters
+            ? { dieselLiters: r2(input.dieselLiters), dieselDate: dieselDateFor(input, request.dieselDate ?? request.startDate) }
+            : { dieselLiters: null, dieselDate: null })),
+        ...(input.notes !== undefined && { notes: input.notes || null }),
         status: "PENDING",
         rejectionNote: null,
         reviewedAt: null,

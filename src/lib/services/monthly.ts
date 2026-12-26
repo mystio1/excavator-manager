@@ -15,10 +15,11 @@ const terms = {
   hourLimit: z.number().positive("Enter the hour limit").max(744, "A month has at most 744 hours").nullish(),
   extraRate: z.number().positive().max(1e7).multipleOf(0.01).nullish(),
 };
+const rate = z.number("Enter the monthly rate").positive("Enter the monthly rate").max(1e9).multipleOf(0.01);
 export const monthlySchema = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("start"), date, rate: z.number().positive().max(1e9).multipleOf(0.01),
+  z.object({ mode: z.literal("start"), date, rate,
     party: optional, location: optional, contact: optional, ...terms }),
-  z.object({ mode: z.literal("update"), hireId: z.string().min(1), ...terms }),
+  z.object({ mode: z.literal("update"), hireId: z.string().min(1), rate: rate.optional(), ...terms }),
   z.object({ mode: z.literal("end"), date, hireId: z.string().min(1) }),
 ]);
 
@@ -74,6 +75,8 @@ export async function changeHire(
     } else {
       // A new limit applies from the next reading on; the saved months keep the limit they were checked against.
       data = { hourLimit: input.hourLimit ?? null, extraRate: input.hourLimit ? input.extraRate ?? null : null };
+      // The hire has one rate, so a corrected one counts from its first day.
+      if (input.rate !== undefined) data.rate = input.rate;
       if (!last && input.startMeter !== undefined) data.startMeter = input.startMeter;
     }
     const after = await tx.monthlyHire.update({ where: { id: before.id }, data });

@@ -12,6 +12,7 @@ import {
 } from "@/lib/services/operatorWorkRequests";
 import {
   approveWorkRequestBodySchema,
+  endOperatorWorkSchema,
   type ApproveWorkRequestInput,
 } from "@/lib/validation/operatorWorkRequest";
 import { cleanupTenant, createTenant, setMeter, type TestTenant } from "../helpers/tenant";
@@ -156,6 +157,38 @@ describe("operator start / end / edit", () => {
     expect(audit.map((a) => a.action)).toEqual(["operator.workRequest.start", "operator.workRequest.end"]);
     expect(audit[1]!.before).toMatchObject({ status: "ACTIVE", endHourMeter: null });
     expect(audit[1]!.after).toMatchObject({ status: "PENDING", endHourMeter: 309.99 });
+  });
+
+  it("ending can add, correct or clear the diesel and note from the start, but not the tool", async () => {
+    await assignOperator(t.businessId, t.actor, { excavatorId: t.excavatorId, operatorId: t.operatorId });
+    const job = async (over: object = {}) => {
+      await db.operatorWorkRequest.updateMany({ where: { businessId: t.businessId, status: { in: ["ACTIVE", "PENDING"] } }, data: { status: "REJECTED" } });
+      await setMeter(t.excavatorId, 100);
+      return ok(await startOperatorWork(t.businessId, t.operatorId, operator, { startDate: "2026-10-01", attachment: "Bucket", startHourMeter: 100, ...over })).request;
+    };
+    const end = (requestId: string, over: object = {}) => {
+      return endOperatorWork(t.businessId, t.operatorId, operator, endOperatorWorkSchema.parse({ requestId, endHourMeter: 108, ...over }));
+    };
+    const withDiesel = { dieselLiters: 40, dieselDate: "2026-09-30", notes: "from tanker" };
+
+    // An older app sends neither: what was entered at the start stays.
+    expect(ok(await end((await job(withDiesel)).id)).request).toMatchObject({ dieselLiters: 40, notes: "from tanker", attachment: "Bucket" });
+
+    const corrected = ok(await end((await job(withDiesel)).id, { dieselLiters: "55.5", dieselDate: "2026-10-01", notes: "two cans" })).request;
+    expect(corrected).toMatchObject({ dieselLiters: 55.5, dieselDate: new Date("2026-10-01"), notes: "two cans" });
+    expect(ok(await end((await job(withDiesel)).id, { dieselLiters: 42 })).request.dieselDate).toEqual(new Date("2026-09-30"));
+    expect(ok(await end((await job(withDiesel)).id, { dieselLiters: null, notes: "" })).request).toMatchObject({ dieselLiters: null, dieselDate: null, notes: null });
+
+    // Added only at the end: dated on the work day unless told otherwise, and it reaches the job on approval.
+    const added = ok(await end((await job()).id, { dieselLiters: 30 })).request;
+    expect(added).toMatchObject({ dieselLiters: 30, dieselDate: new Date("2026-10-01") });
+
+    const last = await job();
+    expect(await end(last.id, { attachment: "Breaker" })).toMatchObject({ code: "VALIDATION_FAILED", error: expect.stringContaining("tool can't be changed") });
+    ok(await end(last.id, { attachment: "Bucket" }));
+    // Sent back by the admin: the tool may be the thing to correct.
+    ok(await rejectWorkRequest(t.businessId, t.actor, { requestId: last.id, note: "wrong tool" }));
+    expect(ok(await end(last.id, { attachment: "Breaker" })).request).toMatchObject({ attachment: "Breaker", status: "PENDING" });
   });
 
   it("an operator can only end their own request, in their own business", async () => {

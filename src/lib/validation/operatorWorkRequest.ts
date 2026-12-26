@@ -47,8 +47,12 @@ export const endOperatorWorkSchema = z.object({
   endHourMeter: z.coerce.number().min(0, "Enter a valid reading"),
   /** Optional: defaults to the work date. */
   endDate: workDateField("Enter a valid work end date").refine(notFuture.check, notFuture.message).optional(),
-  /** Only needed when the job has no tool recorded yet. */
+  /** Only needed when the job has no tool recorded yet: ending work can't change it. */
   attachment: toolField.optional(),
+  /** Diesel and note: left out (older apps) keeps what was entered at the start, null or blank clears it. */
+  dieselLiters: z.coerce.number().min(0, "Enter a valid amount").max(100_000, "Check the diesel litres").nullish(),
+  dieselDate: workDateField("Enter a valid diesel date").refine(notFuture.check, "The diesel date can't be in the future").optional(),
+  notes: z.string().trim().optional(),
 });
 
 export type EndOperatorWorkInput = z.infer<typeof endOperatorWorkSchema>;

@@ -8,6 +8,7 @@ import { useApiForm } from "@/lib/use-api-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { AttachmentPicker } from "@/components/attachment-picker";
 import { HoursWorkedPreview } from "@/components/hours-worked-preview";
 import { todayLocal } from "@/lib/utils/dates";
@@ -28,7 +29,10 @@ export function EndWorkDialog({
   startDate,
   endDate,
   attachment,
-  triggerLabel,
+  dieselLiters,
+  dieselDate,
+  notes,
+  resubmitting = false,
   lang,
 }: {
   requestId: string;
@@ -41,7 +45,12 @@ export function EndWorkDialog({
   endDate?: Date | null;
   /** The tool already recorded for this job, if any. */
   attachment?: string | null;
-  triggerLabel?: string;
+  /** Diesel and note entered when starting (or before the job was sent back). */
+  dieselLiters?: number | null;
+  dieselDate?: Date | null;
+  notes?: string | null;
+  /** The admin sent the job back: anything, the tool included, may be what needs correcting. */
+  resubmitting?: boolean;
   lang: OperatorLang;
 }) {
   const { mutate } = useSWRConfig();
@@ -55,12 +64,15 @@ export function EndWorkDialog({
     await apiFetch("/api/operator/work/end", { method: "POST", body: JSON.stringify(body) });
   });
   const t = (key: string) => ot(lang, key);
+  const toolLabels: Record<string, string> = { Bucket: t("tool.bucket"), Breaker: t("tool.breaker"), Chaining: t("tool.chaining") };
+  const toolLocked = !!attachment && !resubmitting;
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     // A job always needs a tool; one chosen at start is pre-selected here.
-    if (!fd.get("attachment")) {
+    const tool = toolLocked ? attachment : fd.get("attachment");
+    if (!tool) {
       setToolError(t("tool.required"));
       return;
     }
@@ -68,7 +80,10 @@ export function EndWorkDialog({
       requestId,
       endHourMeter: fd.get("endHourMeter"),
       endDate: fd.get("endDate") || undefined,
-      attachment: fd.get("attachment"),
+      attachment: tool,
+      dieselLiters: fd.get("dieselLiters") || null,
+      dieselDate: fd.get("dieselDate") || undefined,
+      notes: fd.get("notes") ?? "",
     });
     if (ok) {
       await mutate("/api/operator/home");
@@ -94,7 +109,7 @@ export function EndWorkDialog({
         }
       >
         <Square className="size-5" />
-        {triggerLabel ?? t("endWork.trigger")}
+        {resubmitting ? t("edit.resubmit") : t("endWork.trigger")}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
@@ -143,16 +158,67 @@ export function EndWorkDialog({
             <p className="text-xs text-muted-foreground">{t("endWork.workEndDateHelp")}</p>
           </div>
 
-          <AttachmentPicker
-            key={attachment ?? "none"}
-            name="attachment"
-            defaultValue={attachment}
-            label={t("startWork.attachment")}
-            required
-            error={toolError}
-            onValueChange={() => setToolError(null)}
-            optionLabels={{ Bucket: t("tool.bucket"), Breaker: t("tool.breaker"), Chaining: t("tool.chaining") }}
-          />
+          {toolLocked ? (
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-3">
+              <span className="text-muted-foreground">{t("startWork.attachment")}</span>
+              <span className="font-semibold">{toolLabels[attachment] ?? attachment}</span>
+            </div>
+          ) : (
+            <AttachmentPicker
+              key={attachment ?? "none"}
+              name="attachment"
+              defaultValue={attachment}
+              label={t("startWork.attachment")}
+              required
+              error={toolError}
+              onValueChange={() => setToolError(null)}
+              optionLabels={toolLabels}
+            />
+          )}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`end-dieselLiters-${requestId}`} className="text-base">
+                {t("startWork.dieselReceived")}
+              </Label>
+              <Input
+                id={`end-dieselLiters-${requestId}`}
+                name="dieselLiters"
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min="0"
+                defaultValue={dieselLiters ?? undefined}
+                className="h-12 text-base"
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`end-dieselDate-${requestId}`} className="text-base">
+                {t("startWork.dieselDate")}
+              </Label>
+              <Input
+                id={`end-dieselDate-${requestId}`}
+                name="dieselDate"
+                type="date"
+                max={today}
+                defaultValue={dieselDate ? new Date(dieselDate).toISOString().slice(0, 10) : startDateValue}
+                className="h-12 text-base"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={`end-notes-${requestId}`} className="text-base">
+              {t("startWork.note")}
+            </Label>
+            <Textarea
+              id={`end-notes-${requestId}`}
+              name="notes"
+              defaultValue={notes ?? ""}
+              placeholder={t("startWork.notePlaceholder")}
+              className="min-h-20"
+            />
+          </div>
 
           <p className="text-xs text-muted-foreground">{t("endWork.help")}</p>
 

@@ -581,9 +581,10 @@ export async function getWorkTotals(businessId: string, from: Date, to: Date) {
   const rows = await db.$queryRaw<AggRow[]>(Prisma.sql`
     ${entriesCte({ businessId })}
     SELECT ${AGG_SELECT},
-           COALESCE(sum(hours) FILTER (WHERE "rateMissing"), 0)::float8 AS "unpricedHours"
+           COALESCE(sum(hours) FILTER (WHERE "rateMissing"), 0)::float8 AS "unpricedHours",
+           COALESCE(sum(hours) FILTER (WHERE NOT billed), 0)::float8 AS "unbilledHours"
     FROM val WHERE date >= ${from}::timestamp AND date <= ${to}::timestamp`);
-  return { ...toTotals(rows[0]), unpricedHours: num(rows[0]?.unpricedHours) };
+  return { ...toTotals(rows[0]), unpricedHours: num(rows[0]?.unpricedHours), unbilledHours: num(rows[0]?.unbilledHours) };
 }
 
 /** Diesel litres filled per machine in the window (approved entries only). */
@@ -706,7 +707,7 @@ export async function getFleetBySite(businessId: string) {
     if (e.status === "WORKING") entry.working += 1;
     bySite.set(site.id, entry);
   }
-  const sites = [...bySite.values()].sort((a, b) => b.machines.length - a.machines.length || a.siteName.localeCompare(b.siteName));
+  const sites = [...bySite.values()].sort((a, b) => b.working - a.working || b.machines.length - a.machines.length || a.siteName.localeCompare(b.siteName));
   return { sites, unassigned, total: excavators.length };
 }
 
@@ -770,6 +771,7 @@ export async function listSites(businessId: string, f: SiteListFilters = {}) {
   const { from, to } = parseRange(f.from, f.to);
   const cond = siteFilterCond(businessId, f);
 
+  // Sites where our machines are working now first, then partly completed ones, completed ones last.
   const pageRows = await db.$queryRaw<SiteRow[]>(Prisma.sql`
     SELECT st.id, st.name, st.type, st.status, st.address, st."customerId", c.name AS "customerName", st.version,
            st."bucketRate"::text AS "bucketRate", st."breakerRate"::text AS "breakerRate",
@@ -777,7 +779,19 @@ export async function listSites(businessId: string, f: SiteListFilters = {}) {
     FROM "Site" st
     LEFT JOIN "Customer" c ON c.id = st."customerId" AND c."businessId" = ${businessId}
     WHERE ${cond}
-    ORDER BY lower(st.name), st.id
+    ORDER BY CASE
+        WHEN EXISTS (
+          SELECT 1 FROM "Excavator" e
+          WHERE e."businessId" = ${businessId} AND e.status = 'WORKING' AND NOT e."isArchived"
+            AND (e."currentSiteId" = st.id OR EXISTS (
+              SELECT 1 FROM "WorkSession" ws
+              WHERE ws."excavatorId" = e.id AND ws."businessId" = ${businessId} AND ws.status = 'ACTIVE' AND ws."siteId" = st.id))
+        ) THEN 0
+        WHEN st.status = 'PARTIAL' THEN 1
+        WHEN st.status = 'ACTIVE' THEN 2
+        WHEN st.status = 'COMPLETED' THEN 4
+        ELSE 3
+      END, lower(st.name), st.id
     LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`);
   const total = pageRows[0]?.total ?? (page > 1 ? await countSites(businessId, cond) : 0);
   const ids = pageRows.map((r) => r.id);

@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { AttachmentPicker } from "@/components/attachment-picker";
 import { todayLocal } from "@/lib/utils/dates";
 import { ot, otMsg, type OperatorLang } from "@/lib/i18n/operator";
 import {
@@ -22,12 +21,11 @@ import {
 } from "@/components/ui/dialog";
 
 /** "Diesel only": diesel was taken but there is no work to report. Only the
- * litres and the date are required — the tool and a note are optional, and the
- * hour meter is not asked for (the server uses the previous ending reading). */
+ * litres and the date are required, a note is optional, and the tool and the
+ * hour meter are not asked for (the server uses the previous ending reading). */
 export function DieselOnlyDialog({ lang }: { lang: OperatorLang }) {
   const { mutate } = useSWRConfig();
   const [open, setOpen] = useState(false);
-  const [toolError, setToolError] = useState<string | null>(null);
   const today = todayLocal();
   const { error, pending, run } = useApiForm(async (body: Record<string, unknown>) => {
     await apiFetch("/api/operator/diesel", { method: "POST", body: JSON.stringify(body) });
@@ -38,15 +36,10 @@ export function DieselOnlyDialog({ lang }: { lang: OperatorLang }) {
    * on the form, and a blank one is accepted without a second question. */
   async function submit(fd: FormData) {
     const remaining = fd.get("remainingDieselLiters");
-    if (!fd.get("attachment")) {
-      setToolError(t("tool.required"));
-      return;
-    }
     const ok = await run({
       dieselLiters: fd.get("dieselLiters"),
       remainingDieselLiters: remaining || undefined,
       date: fd.get("date"),
-      attachment: fd.get("attachment"),
       notes: fd.get("notes") || undefined,
     });
     if (ok) {
@@ -125,15 +118,6 @@ export function DieselOnlyDialog({ lang }: { lang: OperatorLang }) {
               makes the consumption rate exact.
             </p>
           </div>
-
-          <AttachmentPicker
-            name="attachment"
-            label={t("dieselOnly.attachment")}
-            required
-            error={toolError}
-            onValueChange={() => setToolError(null)}
-            optionLabels={{ Bucket: t("tool.bucket"), Breaker: t("tool.breaker"), Chaining: t("tool.chaining") }}
-          />
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="diesel-only-notes" className="text-base">

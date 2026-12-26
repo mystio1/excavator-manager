@@ -36,7 +36,7 @@ export function MonthlyMode({ id, hire, currentHourMeter = 0, hasReadings = fals
     };
     const body = !hire ? { ...Object.fromEntries(form), ...terms, mode: "start", rate: Number(form.get("rate")) }
       : form.has("date") ? { mode: "end", hireId: hire.id, date: form.get("date") }
-      : { mode: "update", hireId: hire.id, ...terms };
+      : { mode: "update", hireId: hire.id, rate: Number(form.get("rate")), ...terms };
     await apiFetch("/api/excavators/" + id + "?monthly=1", { method: "PATCH", body: JSON.stringify(body) });
     await mutate(key => typeof key === "string" && /^\/api\/(excavators|dashboard|sites)/.test(key));
     setLimited(null);
@@ -72,8 +72,13 @@ export function MonthlyMode({ id, hire, currentHourMeter = 0, hasReadings = fals
           <strong>{formatCurrency(hire.rate)} / month from {startDay}</strong>
           <p>{[hire.party, hire.location, hire.contact].filter(Boolean).join(" / ")}</p>
         </div>
+        <label>Monthly rate (INR)<Input name="rate" type="number" inputMode="decimal" required min="0.01" step="0.01" max="1000000000"
+          defaultValue={hire.rate} />
+          <span className="mt-1 block text-muted-foreground">A new rate counts from {startDay}, so revenue already shown changes too.
+            For a new price from a later day only, end Monthly Mode and start it again.</span></label>
         {meterAndLimit}
-        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Saving..." : "Save hour meter and limit"}</Button>
+        {error && <p role="alert" className="text-destructive">{error}</p>}
+        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Saving..." : "Save changes"}</Button>
       </form>}
       <form className="grid gap-4 text-sm" onSubmit={save}>
         {!hire && <>
@@ -86,7 +91,7 @@ export function MonthlyMode({ id, hire, currentHourMeter = 0, hasReadings = fals
         <label>{hire ? "Last paid day" : "Start date"}<Input name="date" type="date" defaultValue={today}
           required min={startDay ?? "1900-01-01"} max={today} /></label>
         <p className="text-muted-foreground">Revenue accrues every calendar day, including both dates. The monthly rate is divided by the days in that month. Separate invoices still count as additional revenue.</p>
-        {error && <p role="alert" className="text-destructive">{error}</p>}
+        {!hire && error && <p role="alert" className="text-destructive">{error}</p>}
         <Button type="submit" disabled={pending}>{pending ? "Saving..." : hire ? "End Monthly Mode" : "Start Monthly Mode"}</Button>
       </form>
     </DialogContent>

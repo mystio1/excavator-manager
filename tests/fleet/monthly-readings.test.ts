@@ -142,6 +142,20 @@ describe("month-end readings", () => {
     expect((await getMonthlyReadings(t.businessId, id)).readings[0]).toMatchObject({ startMeter: 14042, endMeter: 14200, hours: 158 });
   });
 
+  it("lets the owner correct the monthly rate; it counts from the first day and is audited", async () => {
+    const id = await hired();
+    const hire = await db.monthlyHire.findFirstOrThrow({ where: { excavatorId: id } });
+    const update = (extra: object) => changeHire(t.businessId, id, { mode: "update", hireId: hire.id, ...extra }, t.actor);
+    ok(await update({ rate: 123456.5 }));
+    expect((await hiresFor(t.businessId, id))[0].rate).toBe(123456.5);
+    const [log] = await db.auditLog.findMany({ where: { businessId: t.businessId, entityId: hire.id, action: "monthlyHire.update" } });
+    expect(Number((log.after as { rate: string }).rate)).toBe(123456.5);
+    // An app that does not send a rate leaves it alone; nonsense is refused.
+    ok(await update({ hourLimit: 200 }));
+    expect((await hiresFor(t.businessId, id))[0].rate).toBe(123456.5);
+    for (const rate of [0, -5, "abc", null]) expect(monthlySchema.safeParse({ mode: "update", hireId: hire.id, rate }).success).toBe(false);
+  });
+
   it("lets a running hire get a limit later, and refuses to end before a saved month", async () => {
     const id = await hired({ startMeter: undefined });
     const hire = await db.monthlyHire.findFirstOrThrow({ where: { excavatorId: id } });

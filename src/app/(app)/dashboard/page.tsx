@@ -31,6 +31,7 @@ import { MissingRateAlert, type MissingRateSites } from "@/components/missing-ra
 import { AlertBanner } from "@/components/dashboard/alert-banner";
 import { MonthlyBarChart } from "@/components/dashboard/monthly-bar-chart";
 import { HoursDetailButton } from "@/components/dashboard/hours-detail-button";
+import { TotalDetailButton } from "@/components/dashboard/total-detail-button";
 import { ProfitOverview } from "@/components/dashboard/profit-overview";
 import { ProfitDetailButton } from "@/components/dashboard/profit-detail-button";
 import { CollectionSummary } from "@/components/dashboard/collection-summary";
@@ -41,6 +42,7 @@ import { usePageTitle } from "@/components/page-title";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { DateRangeFilter, formatDayRange, thisMonth, type DayRange } from "@/components/dashboard/date-range-filter";
 import { todayLocal } from "@/lib/utils/dates";
+import { dashboardQuerySchema } from "@/lib/validation/dashboard";
 import Loading from "../loading";
 
 type Summary = Plain<Awaited<ReturnType<typeof getDashboardSummary>>>;
@@ -76,11 +78,12 @@ export default function DashboardPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const today = todayLocal();
-  const fromParam = searchParams.get("from");
-  const toParam = searchParams.get("to");
-  const range: DayRange = fromParam && toParam ? { from: fromParam, to: toParam } : thisMonth(today);
+  // Dates the server would refuse (a mistyped or cut link) also mean this month.
+  const asked = dashboardQuerySchema.safeParse({ from: searchParams.get("from") ?? undefined, to: searchParams.get("to") ?? undefined }).data;
+  const range: DayRange = asked?.from && asked.to ? { from: asked.from, to: asked.to } : thisMonth(today);
   const isThisMonth = range.from === thisMonth(today).from && range.to === thisMonth(today).to;
   const periodLabel = isThisMonth ? "this month" : formatDayRange(range, today);
+  const chartLabel = isThisMonth ? "This Month" : periodLabel;
   const setRange = (r: DayRange) => {
     const q = new URLSearchParams(searchParams.toString());
     q.set("from", r.from);
@@ -90,7 +93,7 @@ export default function DashboardPage() {
 
   // keepPreviousData: changing the dates swaps the figures in place instead of
   // blanking the whole screen to a spinner.
-  const { data } = useSWR<DashboardData>(`/api/dashboard?from=${range.from}&to=${range.to}`, swrFetcher, {
+  const { data, error } = useSWR<DashboardData>(`/api/dashboard?from=${range.from}&to=${range.to}`, swrFetcher, {
     keepPreviousData: true,
     refreshInterval: 60_000,
     revalidateOnFocus: true,
@@ -121,13 +124,17 @@ export default function DashboardPage() {
       </div>
         <div className="flex flex-col gap-1 sm:items-end">
           <DateRangeFilter value={range} today={today} onChange={setRange} />
-          {stale ? (
+          {stale && error ? (
+            <p role="alert" className="text-xs font-semibold text-destructive">
+              Could not load these dates. Check your internet and try again.
+            </p>
+          ) : stale ? (
             <p role="status" className="flex items-center gap-1.5 text-xs font-semibold text-primary-text">
               <span className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
               Updating figures…
             </p>
           ) : (
-            <p className="text-xs text-muted-foreground">Total &amp; Pending are all-time</p>
+            <p className="text-xs text-muted-foreground">All-time pending: {formatCurrency(cards.pendingAmount)}</p>
           )}
         </div>
       </div>
@@ -156,22 +163,31 @@ export default function DashboardPage() {
           accent="info"
         />
         {/* Total Amount counts invoiced bills PLUS approved work that has not
-            been billed yet (valued at the site rates), which is exactly what
-            Site Analysis counts — so the Pending shown there is part of this
-            total instead of missing from it. */}
+            been billed yet (valued at the site rates), as Site Analysis does.
+            Both are for the chosen dates; all-time pending is under the filter. */}
         <SummaryCard
           icon={Wallet}
           label="Total Amount"
-          value={formatCurrencyCompact(cards.totalRevenueAllTime)}
-          exactValue={formatCurrency(cards.totalRevenueAllTime)}
+          value={formatCurrencyCompact(cards.totalAmountInRange ?? cards.totalRevenueAllTime)}
+          exactValue={formatCurrency(cards.totalAmountInRange ?? cards.totalRevenueAllTime)}
+          action={
+            cards.totalAmountDetail && (
+              <TotalDetailButton
+                detail={cards.totalAmountDetail}
+                total={cards.totalAmountInRange}
+                pending={cards.pendingAmountInRange}
+                periodLabel={periodLabel}
+              />
+            )
+          }
           accent="premium"
         />
         <Link href="/site-analysis" className="block">
           <SummaryCard
             icon={Hourglass}
             label="Pending Amount"
-            value={formatCurrencyCompact(cards.pendingAmount)}
-            exactValue={formatCurrency(cards.pendingAmount)}
+            value={formatCurrencyCompact(cards.pendingAmountInRange ?? cards.pendingAmount)}
+            exactValue={formatCurrency(cards.pendingAmountInRange ?? cards.pendingAmount)}
             accent="danger"
           />
         </Link>
@@ -211,11 +227,11 @@ export default function DashboardPage() {
       </div>
 
       {/* Trend charts */}
-      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+      <div className={`grid grid-cols-1 gap-3.5 md:grid-cols-2 ${dim}`} aria-busy={stale}>
         <Card className="animate-fade-in-up">
           <CardHeader>
             <SectionTitle icon={IndianRupee} tone="success">
-              Revenue — Last 6 Months
+              Revenue — {chartLabel}
             </SectionTitle>
           </CardHeader>
           <CardContent>
@@ -225,7 +241,7 @@ export default function DashboardPage() {
         <Card className="animate-fade-in-up">
           <CardHeader>
             <SectionTitle icon={Clock} tone="info">
-              Working Hours — Last 6 Months
+              Working Hours — {chartLabel}
             </SectionTitle>
           </CardHeader>
           <CardContent>
@@ -235,7 +251,9 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-        <RecentActivityCard events={activity} />
+        <div className={`grid ${dim}`} aria-busy={stale}>
+          <RecentActivityCard events={activity} />
+        </div>
         <Card className={`animate-fade-in-up ${dim}`} aria-busy={stale}>
           <CardHeader>
             <SectionTitle icon={Trophy} tone="success">
@@ -246,7 +264,7 @@ export default function DashboardPage() {
             {topCustomers.length > 0 ? (
               <TopCustomers customers={topCustomers} />
             ) : (
-              <p className="py-4 text-center text-sm text-muted-foreground">No billed customers yet.</p>
+              <p className="py-4 text-center text-sm text-muted-foreground">No bills in these dates.</p>
             )}
           </CardContent>
         </Card>
