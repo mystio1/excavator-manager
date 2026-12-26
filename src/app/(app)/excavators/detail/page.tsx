@@ -45,12 +45,7 @@ export default function ExcavatorDetailPage() {
         backHref="/excavators"
         action={
           <div className="flex flex-wrap gap-2">
-            <MonthlyMode
-              id={id}
-              hire={data.hire}
-              currentHourMeter={excavator.currentHourMeter}
-              hasReadings={data.monthly.readings.some((r) => r.periodStart >= (data.hire?.start.toISOString().slice(0, 10) ?? ""))}
-            />
+            <MonthlyMode id={id} hire={data.hire} />
             <Button
               size="lg"
               className="h-11"

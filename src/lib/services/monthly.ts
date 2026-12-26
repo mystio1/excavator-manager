@@ -43,10 +43,9 @@ export async function changeHire(
   businessId: string, excavatorId: string, input: z.infer<typeof monthlySchema>, actor: AuditActor,
 ) {
   return db.$transaction(async tx => {
-    if (!await lockOwnedExcavator(tx, businessId, excavatorId) ||
-        !await tx.excavator.findFirst({ where: { id: excavatorId, businessId, isArchived: false } })) {
-      return fail("NOT_FOUND", "Machine not found");
-    }
+    const machine = await lockOwnedExcavator(tx, businessId, excavatorId) &&
+      await tx.excavator.findFirst({ where: { id: excavatorId, businessId, isArchived: false } });
+    if (!machine) return fail("NOT_FOUND", "Machine not found");
     const where = { businessId, excavatorId };
     if (input.mode === "start") {
       const { rate, party, location, contact, startMeter, hourLimit, extraRate } = input;
@@ -54,7 +53,8 @@ export async function changeHire(
       const overlap = await tx.monthlyHire.findFirst({ where: { ...where, OR: [{ end: null }, { end: { gte: start } }] } });
       if (overlap) return fail("CONFLICT", "Choose a start date after the previous hire ends.");
       const after = await tx.monthlyHire.create({ data: { ...where, rate, party, location, contact, start,
-        startMeter: startMeter ?? null, hourLimit: hourLimit ?? null, extraRate: hourLimit ? extraRate ?? null : null } });
+        // Not asked for: the machine's meter as it stands now. The owner can correct it with the first reading.
+        startMeter: startMeter ?? machine.currentHourMeter, hourLimit: hourLimit ?? null, extraRate: hourLimit ? extraRate ?? null : null } });
       await recordAudit(tx, { businessId, actor, action: "monthlyHire.start", entityType: "MonthlyHire", entityId: after.id, after });
       return { ok: true };
     }
@@ -72,6 +72,8 @@ export async function changeHire(
         return fail("CONFLICT", "A month-end reading is already saved after this date. Choose a later day, or remove that reading first.");
       }
       data = { end };
+      // A hire from before opening readings were kept, ended in its first month: its reading is still asked for.
+      if (!last && before.startMeter === null && !dueMonth(before, null, input.date)) data.startMeter = machine.currentHourMeter;
     } else {
       // A new limit applies from the next reading on; the saved months keep the limit they were checked against.
       data = { hourLimit: input.hourLimit ?? null, extraRate: input.hourLimit ? input.extraRate ?? null : null };

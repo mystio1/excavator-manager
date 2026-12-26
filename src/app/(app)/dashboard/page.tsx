@@ -31,7 +31,7 @@ import { MissingRateAlert, type MissingRateSites } from "@/components/missing-ra
 import { AlertBanner } from "@/components/dashboard/alert-banner";
 import { MonthlyBarChart } from "@/components/dashboard/monthly-bar-chart";
 import { HoursDetailButton } from "@/components/dashboard/hours-detail-button";
-import { PendingDetailButton, RevenueDetailButton, TotalDetailButton } from "@/components/dashboard/total-detail-button";
+import { CollectionDetailButton, PendingDetailButton, RevenueDetailButton, TotalDetailButton } from "@/components/dashboard/total-detail-button";
 import { ProfitOverview } from "@/components/dashboard/profit-overview";
 import { ProfitDetailButton } from "@/components/dashboard/profit-detail-button";
 import { CollectionSummary } from "@/components/dashboard/collection-summary";
@@ -235,10 +235,23 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
         <Card className="animate-fade-in-up">
-          <CardHeader>
-            <SectionTitle icon={Wallet} tone="info">
-              Collection Summary
-            </SectionTitle>
+          <CardHeader className="flex flex-row items-start justify-between gap-2">
+            <div>
+              <SectionTitle icon={Wallet} tone="info">
+                Collection Summary
+              </SectionTitle>
+              <p className="mt-1 text-xs text-muted-foreground">Bills dated {periodLabel}</p>
+            </div>
+            <CollectionDetailButton
+              customers={[
+                ...paymentCollection.paidCustomers,
+                ...paymentCollection.partialCustomers,
+                ...paymentCollection.overdueCustomers,
+              ]}
+              received={paymentCollection.totalReceived}
+              remaining={paymentCollection.totalPending}
+              periodLabel={periodLabel}
+            />
           </CardHeader>
           <CardContent>
             <CollectionSummary collected={paymentCollection.totalReceived} pending={paymentCollection.totalPending} />

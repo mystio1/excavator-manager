@@ -133,8 +133,28 @@ describe("month-end readings", () => {
     expect((await getDueReading(t.businessId, id))?.periodStart).toBe(second.periodStart);
   });
 
-  it("continues from the machine's last known meter when a hire has no opening reading", async () => {
+  it("does not ask for a reading at the start: it takes the machine's meter as it stood then", async () => {
     const id = await hired({ startMeter: undefined });
+    await db.excavator.update({ where: { id }, data: { currentHourMeter: 1090 } }); // work recorded since
+    expect((await getDueReading(t.businessId, id))?.previousMeter).toBe(1000);
+  });
+
+  it("asks for the reading in the first month only once Monthly Mode is ended, for an older hire too", async () => {
+    for (const older of [false, true]) {
+      const id = await hired({ startMeter: undefined, date: businessDay() });
+      const hire = await db.monthlyHire.findFirstOrThrow({ where: { excavatorId: id } });
+      if (older) await db.monthlyHire.update({ where: { id: hire.id }, data: { startMeter: null } });
+      expect(await getDueReading(t.businessId, id)).toBeNull();
+      ok(await changeHire(t.businessId, id, { mode: "end", hireId: hire.id, date: businessDay() }, t.actor));
+      expect(await getDueReading(t.businessId, id)).toMatchObject({ periodEnd: businessDay(), previousMeter: 1000 });
+      ok(await enter(id, 1008));
+      expect(await getDueReading(t.businessId, id)).toBeNull();
+    }
+  });
+
+  it("continues from the machine's last known meter when an older hire has no opening reading", async () => {
+    const id = await hired();
+    await db.monthlyHire.updateMany({ where: { excavatorId: id }, data: { startMeter: null } });
     await db.excavator.update({ where: { id }, data: { currentHourMeter: 14042 } });
     expect((await getDueReading(t.businessId, id))?.previousMeter).toBe(14042);
     expect(failed(await enter(id, 14000)).code).toBe("VALIDATION_FAILED");

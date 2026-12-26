@@ -128,6 +128,55 @@ export function RevenueDetailButton({
   );
 }
 
+/** Collection Summary by customer: only the name, what was received and what remains. */
+export function CollectionDetailButton({
+  customers,
+  received,
+  remaining,
+  periodLabel,
+}: {
+  /** Every customer with a bill in these dates, fully paid ones too. */
+  customers: PaymentCollectionCustomer[];
+  received: number;
+  remaining: number;
+  periodLabel: string;
+}) {
+  const rows = [...customers].sort((a, b) => b.pending - a.pending || a.name.localeCompare(b.name));
+  return (
+    <DetailDialog name="Collection Summary" periodLabel={periodLabel}>
+      {rows.length === 0 ? (
+        <p className="py-4 text-center text-sm text-muted-foreground">No bills in these dates.</p>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="text-xs text-muted-foreground">
+            <tr className="border-b">
+              <th scope="col" className="py-2 text-left font-semibold">Name</th>
+              <th scope="col" className="py-2 pl-3 text-right font-semibold">Received</th>
+              <th scope="col" className="py-2 pl-3 text-right font-semibold">Remaining</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.map((c) => (
+              <tr key={c.id}>
+                <td className="py-2 break-words">{c.name}</td>
+                <td className="py-2 pl-3 text-right font-semibold whitespace-nowrap tabular-nums text-working">{formatCurrency(c.paid)}</td>
+                <td className="py-2 pl-3 text-right font-semibold whitespace-nowrap tabular-nums text-destructive">{formatCurrency(c.pending)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t font-bold">
+              <td className="py-2">Total</td>
+              <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums text-working">{formatCurrency(received)}</td>
+              <td className="py-2 pl-3 text-right whitespace-nowrap tabular-nums text-destructive">{formatCurrency(remaining)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      )}
+    </DetailDialog>
+  );
+}
+
 const SHOWN_CUSTOMERS = 10;
 
 /** What the Pending Amount card is made of, and which customers owe the billed part. */
