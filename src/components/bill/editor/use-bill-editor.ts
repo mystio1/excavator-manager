@@ -29,6 +29,7 @@ import {
   todayIso,
   type RowContext,
 } from "./bill-math";
+import { DEDUCT_DEFAULTS } from "./form-parts";
 import type {
   BillFields,
   BillFormInitial,
@@ -101,6 +102,9 @@ export function useBillEditor({
     transport: String(initial?.transportCharges || ""),
     fuel: String(initial?.fuelCharges || ""),
     extra: String(initial?.extraCharges || ""),
+    deductTransport: initial?.deductTransport ?? DEDUCT_DEFAULTS.deductTransport,
+    deductFuel: initial?.deductFuel ?? DEDUCT_DEFAULTS.deductFuel,
+    deductExtra: initial?.deductExtra ?? DEDUCT_DEFAULTS.deductExtra,
     bucket: String(initial?.bucketCharge || ""),
     breaker: String(initial?.breakerCharge || ""),
     discount: String(initial?.discount || ""),

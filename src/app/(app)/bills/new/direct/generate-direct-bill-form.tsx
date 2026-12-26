@@ -20,7 +20,7 @@ import { otherToolsProblem } from "@/lib/direct-tools";
 import { BillTaxFields } from "@/components/bill/tax-select";
 import { fromPaise, lineAmountPaise, toPaise } from "@/components/bill/money-preview";
 import { useIdempotencyKey } from "@/components/bill/use-idempotency-key";
-import { CheckboxField, Field } from "@/components/bill/editor/form-parts";
+import { CheckboxField, DEDUCT_DEFAULTS, DeductCheckbox, Field } from "@/components/bill/editor/form-parts";
 import { DieselDeduction } from "@/components/bill/editor/diesel-fields";
 import { SubmitBar } from "@/components/bill/editor/submit-bar";
 import { BillPreviewDialog } from "@/components/bill/bill-preview-dialog";
@@ -128,6 +128,7 @@ export function GenerateDirectBillForm({
   const formRef = useRef<HTMLFormElement>(null);
   const [preview, setPreview] = useState<null | Record<string, string>>(null);
   const [transportCharges, setTransportCharges] = useState(0);
+  const [deductTransport, setDeductTransport] = useState(DEDUCT_DEFAULTS.deductTransport);
   const [dieselLitersText, setDieselLiters] = useState("");
   const [dieselRateText, setDieselRate] = useState("");
   const [deductDiesel, setDeductDiesel] = useState(true);
@@ -146,10 +147,10 @@ export function GenerateDirectBillForm({
     const bucketAmount = lineAmountPaise(bucketHours, bucketRate);
     const breakerAmount = lineAmountPaise(breakerHours, breakerRate);
     const subtotal = bucketAmount + breakerAmount + otherPaise;
-    const taxable = subtotal + toPaise(transportCharges);
+    const taxable = subtotal + (deductTransport ? 0 : toPaise(transportCharges));
     const { taxPaise: tax, lines: taxLines, problem: taxProblem } = previewTax(billType, [{ taxId, paise: taxable }], taxes);
     const dieselAdvance = deductDiesel ? lineAmountPaise(dieselLiters, dieselPricePerLiter) : 0;
-    const total = taxable + tax - dieselAdvance;
+    const total = taxable + tax - dieselAdvance - (deductTransport ? toPaise(transportCharges) : 0);
     return {
       bucketAmount: fromPaise(bucketAmount),
       breakerAmount: fromPaise(breakerAmount),
@@ -188,6 +189,7 @@ export function GenerateDirectBillForm({
       startMeter: meterValue(startMeter),
       endMeter: meterValue(endMeter),
       transportCharges: transportCharges || 0,
+      deductTransport,
       dieselLiters: dieselLiters || 0,
       dieselPricePerLiter: dieselPricePerLiter || 0,
       deductDiesel,
@@ -355,21 +357,24 @@ export function GenerateDirectBillForm({
       <Card>
         <CardContent className="flex flex-col gap-4">
           <h2 className="text-base font-semibold">Transport &amp; Diesel</h2>
-          <Field label="Transport Charges (if applicable)">
-            {(id) => (
-              <Input
-                id={id}
-                name="transportCharges"
-                type="number"
-                min="0"
-                inputMode="decimal"
-                placeholder="Leave blank if not applicable"
-                value={transportCharges || ""}
-                onChange={(e) => setTransportCharges(Number(e.target.value) || 0)}
-                className="h-11"
-              />
-            )}
-          </Field>
+          <div className="flex flex-col">
+            <Field label="Transport Charges (if applicable)">
+              {(id) => (
+                <Input
+                  id={id}
+                  name="transportCharges"
+                  type="number"
+                  min="0"
+                  inputMode="decimal"
+                  placeholder="Leave blank if not applicable"
+                  value={transportCharges || ""}
+                  onChange={(e) => setTransportCharges(Number(e.target.value) || 0)}
+                  className="h-11"
+                />
+              )}
+            </Field>
+            <DeductCheckbox charge="transport" checked={deductTransport} onChange={setDeductTransport} />
+          </div>
           <DieselDeduction
             liters={dieselLitersText}
             rate={dieselRateText}
@@ -496,7 +501,7 @@ export function GenerateDirectBillForm({
                 <dd className="shrink-0 tabular-nums">{formatCurrency(fromPaise(lineAmountPaise(t.hours, t.rate)))}</dd>
               </div>
             ))}
-            {transportCharges > 0 && (
+            {transportCharges > 0 && !deductTransport && (
               <div className="flex justify-between gap-3 text-muted-foreground">
                 <dt>Transport</dt>
                 <dd className="shrink-0 tabular-nums">{formatCurrency(transportCharges)}</dd>
@@ -512,6 +517,12 @@ export function GenerateDirectBillForm({
               <div className="flex justify-between gap-3 text-muted-foreground">
                 <dt>Diesel Advance</dt>
                 <dd className="shrink-0 tabular-nums">-{formatCurrency(totals.dieselAdvance)}</dd>
+              </div>
+            )}
+            {transportCharges > 0 && deductTransport && (
+              <div className="flex justify-between gap-3 text-muted-foreground">
+                <dt>Transport (deducted)</dt>
+                <dd className="shrink-0 tabular-nums">-{formatCurrency(transportCharges)}</dd>
               </div>
             )}
             <div className="mt-2 flex justify-between gap-3 border-t pt-2 text-lg font-bold">
@@ -560,6 +571,7 @@ export function GenerateDirectBillForm({
             items: [],
             subtotal: totals.subtotal,
             transportCharges,
+            deductTransport,
             fuelCharges: 0,
             extraCharges: 0,
             bucketCharge: 0,

@@ -46,13 +46,12 @@ export function MonthlyReadings({ id, data }: { id: string; data: MonthlyReading
             onSubmit={(e) => {
               e.preventDefault();
               const form = new FormData(e.currentTarget);
-              const previous = form.get("startMeter");
               void run({
                 method: "POST",
                 body: {
                   hireId: due.hireId,
                   periodStart: due.periodStart,
-                  startMeter: previous ? Number(previous) : null,
+                  startMeter: Number(form.get("startMeter")),
                   endMeter: Number(form.get("endMeter")),
                 },
               });
@@ -63,12 +62,12 @@ export function MonthlyReadings({ id, data }: { id: string; data: MonthlyReading
             </p>
             <div className="grid grid-cols-2 gap-3">
               <label>
-                Previous reading{due.previousMeter === null ? " (if known)" : ""}
-                <Input name="startMeter" type="number" inputMode="decimal" min="0" step="0.01" required={due.previousMeter !== null} defaultValue={due.previousMeter ?? ""} />
+                Previous reading
+                <Input name="startMeter" type="number" inputMode="decimal" min="0" step="0.01" required defaultValue={due.previousMeter} />
               </label>
               <label>
-                Reading at month end
-                <Input name="endMeter" type="number" inputMode="decimal" min="0" step="0.01" required defaultValue={due.suggestedMeter} />
+                Hour meter reading now
+                <Input name="endMeter" type="number" inputMode="decimal" min="0" step="0.01" required placeholder="Enter reading" />
               </label>
             </div>
             <p className="text-muted-foreground">The operator is asked too. Whoever enters it first, it is saved for both.</p>

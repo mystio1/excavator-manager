@@ -49,6 +49,9 @@ const scenario = fc.record({
   bucket: charge,
   breaker: charge,
   discount: charge,
+  deductTransport: fc.boolean(),
+  deductFuel: fc.boolean(),
+  deductExtra: fc.boolean(),
   billType,
   gst: taxValue,
 });
@@ -83,6 +86,9 @@ describe("client preview agrees with the server to the paisa", () => {
             bucket: text(s.bucket),
             breaker: text(s.breaker),
             discount: text(s.discount),
+            deductTransport: s.deductTransport,
+            deductFuel: s.deductFuel,
+            deductExtra: s.deductExtra,
             billType: s.billType,
             taxId: "NONE",
             chargesTaxId: s.gst,
@@ -99,6 +105,9 @@ describe("client preview agrees with the server to the paisa", () => {
             | "bucket"
             | "breaker"
             | "discount"
+            | "deductTransport"
+            | "deductFuel"
+            | "deductExtra"
             | "billType"
             | "taxId"
             | "chargesTaxId"
@@ -116,6 +125,9 @@ describe("client preview agrees with the server to the paisa", () => {
           bucketCharge: s.bucket,
           breakerCharge: s.breaker,
           discount: s.discount,
+          deductTransport: s.deductTransport,
+          deductFuel: s.deductFuel,
+          deductExtra: s.deductExtra,
         });
         const net = normalBillTotals(subtotal, charges, dec(0)).taxable.minus(subtotal);
         const applied =

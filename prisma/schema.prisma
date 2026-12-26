@@ -799,6 +799,10 @@ model Bill {
   transportCharges    Decimal   @default(0) @db.Decimal(14, 2)
   fuelCharges         Decimal   @default(0) @db.Decimal(14, 2)
   extraCharges        Decimal   @default(0) @db.Decimal(14, 2)
+  // true = the charge comes off the total after tax instead of being added.
+  deductTransport     Boolean   @default(false)
+  deductFuel          Boolean   @default(false)
+  deductExtra         Boolean   @default(false)
   bucketCharge        Decimal   @default(0) @db.Decimal(14, 2)
   breakerCharge       Decimal   @default(0) @db.Decimal(14, 2)
   discount            Decimal   @default(0) @db.Decimal(14, 2)

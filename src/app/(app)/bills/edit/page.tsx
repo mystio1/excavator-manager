@@ -10,6 +10,7 @@ import { readOtherTools } from "@/lib/direct-tools";
 import { isLegacyGstBill, savedTaxes, valueOfSaved, type TaxLine } from "@/lib/tax";
 import { PageHeader } from "@/components/page-header";
 import { BillEditorForm, type BillFormInitial, type BillFormOptions } from "@/components/bill/bill-editor-form";
+import { DEDUCT_DEFAULTS } from "@/components/bill/editor/form-parts";
 import Loading from "../../loading";
 
 type BillDetail = Plain<NonNullable<Awaited<ReturnType<typeof getBillDetail>>>>;
@@ -60,6 +61,10 @@ export default function EditBillPage() {
     transportCharges: bill.transportCharges,
     fuelCharges: bill.fuelCharges,
     extraCharges: bill.extraCharges,
+    // A charge the bill does not have opens with a new bill's tick.
+    deductTransport: bill.transportCharges > 0 ? bill.deductTransport : DEDUCT_DEFAULTS.deductTransport,
+    deductFuel: bill.fuelCharges > 0 ? bill.deductFuel : DEDUCT_DEFAULTS.deductFuel,
+    deductExtra: bill.extraCharges > 0 ? bill.deductExtra : DEDUCT_DEFAULTS.deductExtra,
     bucketCharge: bill.bucketCharge,
     breakerCharge: bill.breakerCharge,
     discount: bill.discount,

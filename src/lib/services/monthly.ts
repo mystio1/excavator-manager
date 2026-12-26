@@ -88,17 +88,18 @@ export async function changeHire(
 
 const lastReading = { orderBy: { periodEnd: "desc" }, take: 1 } as const;
 const day = (d: Date) => d.toISOString().slice(0, 10);
-type HireWithLast = Prisma.MonthlyHireGetPayload<{ include: { readings: true } }>;
+type HireWithLast = Prisma.MonthlyHireGetPayload<{ include: { readings: true } }> & { excavator: { currentHourMeter: number } };
 
-/** The reading one hire is waiting for, with the reading it continues from. */
+/** The reading one hire is waiting for, with the reading it continues from: last month's, else the
+ * opening one, else (a hire from before those were asked) the machine's last known hour meter. */
 function dueReading(hire: HireWithLast) {
   const last = hire.readings[0] ?? null;
   const month = dueMonth(hire, last?.periodEnd ?? null);
   return month && { hireId: hire.id, periodStart: day(month.start), periodEnd: day(month.end),
-    previousMeter: last ? last.endMeter : hire.startMeter };
+    previousMeter: last ? last.endMeter : hire.startMeter ?? hire.excavator.currentHourMeter };
 }
 
-export type DueReading = NonNullable<ReturnType<typeof dueReading>> & { suggestedMeter: number };
+export type DueReading = NonNullable<ReturnType<typeof dueReading>>;
 
 /** The oldest month-end reading this machine is waiting for. Holds no money: operators see it too. */
 export async function getDueReading(businessId: string, excavatorId: string): Promise<DueReading | null> {
@@ -109,7 +110,7 @@ export async function getDueReading(businessId: string, excavatorId: string): Pr
   });
   for (const hire of hires) {
     const due = dueReading(hire);
-    if (due) return { ...due, suggestedMeter: Math.max(due.previousMeter ?? 0, hire.excavator.currentHourMeter) };
+    if (due) return due;
   }
   return null;
 }
@@ -151,7 +152,7 @@ export async function getMonthlyAlerts(businessId: string) {
     db.monthlyHire.findMany({
       where: { businessId, excavator: { isArchived: false } },
       orderBy: { start: "asc" },
-      include: { readings: lastReading, excavator: { select: { name: true, machineNumber: true } } },
+      include: { readings: lastReading, excavator: { select: { name: true, machineNumber: true, currentHourMeter: true } } },
     }),
     db.monthlyReading.findMany({
       where: { businessId, extraDecision: "PENDING" },
@@ -194,7 +195,7 @@ export async function recordReading(
     if (!await lockOwnedExcavator(tx, businessId, excavatorId)) return fail("NOT_FOUND", "Machine not found");
     const hire = await tx.monthlyHire.findFirst({
       where: { id: input.hireId, businessId, excavatorId, excavator: { isArchived: false } },
-      include: { readings: lastReading },
+      include: { readings: lastReading, excavator: { select: { currentHourMeter: true } } },
     });
     if (!hire) return fail("NOT_FOUND", "Monthly hire not found");
     const due = dueReading(hire);

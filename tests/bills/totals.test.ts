@@ -1,7 +1,20 @@
 import "./pool";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import { createBill, createDirectBill, createSummaryBill, previewNextNonGstBillNumber } from "@/lib/services/bills";
+import { generateSummaryBillSchema, updateBillSchema } from "@/lib/validation/bill";
+import { generateDirectBillSchema } from "@/lib/validation/directBill";
+import { billTotalRows, billRows } from "@/lib/bill-layout";
+import { getProfitOverview } from "@/lib/services/dashboard";
+import { CHECKS } from "../../scripts/lib/integrity-checks.mjs";
+import {
+  createBill,
+  createDirectBill,
+  createSummaryBill,
+  getBillDetail,
+  previewNextNonGstBillNumber,
+  toBillPreviewData,
+  updateBill,
+} from "@/lib/services/bills";
 import { cleanupTenant, createTenant, taxOf, type TestTenant } from "../helpers/tenant";
 import { billInput, directInput, failed, makeSessions, ok, summaryInput, uniq } from "./helpers";
 
@@ -248,6 +261,83 @@ describe("createSummaryBill", () => {
   it("two summary bills may reuse the same machine and dates (no work-session link, so no double-billing guard)", async () => {
     ok(await createSummaryBill(t.businessId, t.actor, summaryInput(t)));
     ok(await createSummaryBill(t.businessId, t.actor, summaryInput(t)));
+  });
+});
+
+describe("charges deducted from the total", () => {
+  const items = [
+    { attachment: "Bucket", excavatorId: "", siteName: "Site A", fromDate: "2026-10-01", toDate: "2026-10-01", hours: 10, ratePerHour: 1000 },
+  ];
+  const line = () => items.map((i) => ({ ...i, excavatorId: t.excavatorId }));
+  const flagged = async (id: string) => {
+    for (const check of CHECKS.filter((c: { id: string }) => ["bill-total-formula", "bill-gst-amount"].includes(c.id))) {
+      const rows = await db.$queryRawUnsafe<{ id: string }[]>(check.sql, t.businessId);
+      expect(rows.map((r) => r.id), check.id).not.toContain(id);
+    }
+  };
+
+  it("takes a ticked charge off after tax, prints it as a deduction, and keeps it on an edit from an older app", async () => {
+    const input = summaryInput(t, {
+      billType: "GST",
+      taxId: taxOf(t, "gst-18"),
+      billNumber: `GST-${uniq()}`,
+      transportCharges: 1000,
+      fuelCharges: 500,
+      deductFuel: true,
+      dieselLiters: 10,
+      dieselPricePerLiter: 100,
+      items: line(),
+    });
+    const { bill } = ok(await createSummaryBill(t.businessId, t.actor, input));
+    const row = await fresh(bill.id);
+    expect(row).toMatchObject({ deductTransport: false, deductFuel: true, deductExtra: false });
+    // (10000 + 1000) + 1980 tax - 1000 diesel - 500 fuel
+    expect(s(row.totalAmount)).toBe("11480");
+    await flagged(bill.id);
+
+    const print = toBillPreviewData((await getBillDetail(t.businessId, bill.id))!);
+    expect(billRows(print).map((r) => r.text)).toContain("Transportation Charges");
+    expect(billRows(print).map((r) => r.text)).not.toContain("Fuel Charges");
+    expect(billTotalRows(print).at(-1)).toEqual({ label: "Less: Fuel Charges", value: "- 500.00" });
+    expect(billTotalRows(print)[0].value).toBe("11,000.00");
+
+    const edit = (over: object) =>
+      updateBillSchema.parse({
+        customerId: t.customerId, billDate: "2026-10-03", billNumber: input.billNumber, billType: "GST", taxId: input.taxId,
+        transportCharges: 1000, fuelCharges: 600, dieselLiters: 10, dieselPricePerLiter: 100, items: line(), ...over,
+      });
+    ok(await updateBill(t.businessId, t.actor, bill.id, edit({})));
+    expect(s((await fresh(bill.id)).totalAmount)).toBe("11380");
+    ok(await updateBill(t.businessId, t.actor, bill.id, edit({ deductFuel: false })));
+    // Added and taxed again: 11600 + 2088 - 1000
+    expect(s((await fresh(bill.id)).totalAmount)).toBe("12688");
+    await flagged(bill.id);
+  });
+
+  it("adds every charge when the app does not say, and never marks a charge that is not there", async () => {
+    const old = generateSummaryBillSchema.parse({ customerId: t.customerId, billDate: "2026-10-03", billType: "NON_GST", items: line(), fuelCharges: 500 });
+    const added = await fresh(ok(await createSummaryBill(t.businessId, t.actor, old)).bill.id);
+    expect([s(added.totalAmount), added.deductFuel]).toEqual(["10500", false]);
+    const none = await fresh(ok(await createSummaryBill(t.businessId, t.actor, { ...old, fuelCharges: 0, deductFuel: true })).bill.id);
+    expect([s(none.totalAmount), none.deductFuel]).toEqual(["10000", false]);
+  });
+
+  it("refuses deductions larger than the bill", async () => {
+    const f = failed(await createSummaryBill(t.businessId, t.actor, summaryInput(t, { items: line(), extraCharges: 10001, deductExtra: true })));
+    expect(f).toMatchObject({ code: "VALIDATION_FAILED", error: expect.stringContaining("can't be negative") });
+  });
+
+  it("deducts transport on a direct bill, which then still needs hours", async () => {
+    const before = await getProfitOverview(t.businessId, { from: new Date("2031-05-01"), to: new Date("2031-05-31") });
+    const input = { ...directInput(t), billDate: "2031-05-10", billNumber: `NG-${uniq()}`, bucketHours: 10, bucketRate: 100, breakerHours: 0, breakerRate: 0, dieselLiters: 0, dieselPricePerLiter: 0, transportCharges: 300, deductTransport: true };
+    const row = await fresh(ok(await createDirectBill(t.businessId, t.actor, { ...input, billType: "NON_GST" })).bill.id);
+    expect([s(row.totalAmount), row.deductTransport]).toEqual(["700", true]);
+    await flagged(row.id);
+    // The work is worth 1000; the deducted transport is not income.
+    const after = await getProfitOverview(t.businessId, { from: new Date("2031-05-01"), to: new Date("2031-05-31") });
+    expect(after.revenue - before.revenue).toBe(1000);
+    expect(generateDirectBillSchema.safeParse({ ...input, bucketHours: 0 }).success).toBe(false);
+    expect(generateDirectBillSchema.safeParse({ ...input, bucketHours: 0, deductTransport: false }).success).toBe(true);
   });
 });
 

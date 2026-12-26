@@ -16,7 +16,7 @@ import { defaultTaxId, previewTax, taxIdForServer, taxNameOf } from "@/component
 import { BillTaxFields, TaxSelect } from "@/components/bill/tax-select";
 import { fromPaise, lineAmountPaise, toPaise } from "@/components/bill/money-preview";
 import { useIdempotencyKey } from "@/components/bill/use-idempotency-key";
-import { CheckboxField, Field } from "@/components/bill/editor/form-parts";
+import { CheckboxField, DEDUCT_DEFAULTS, DeductCheckbox, Field } from "@/components/bill/editor/form-parts";
 import { SubmitBar } from "@/components/bill/editor/submit-bar";
 import { DieselDeduction } from "@/components/bill/editor/diesel-fields";
 import { BillPreviewDialog } from "@/components/bill/bill-preview-dialog";
@@ -90,6 +90,7 @@ export function GenerateBillForm({
     notes: string;
     bankAccountId: string;
   }>(null);
+  const [deduct, setDeduct] = useState(DEDUCT_DEFAULTS);
   const [discount, setDiscount] = useState(0);
   const [dieselRate, setDieselRate] = useState("");
   const [deductDiesel, setDeductDiesel] = useState(true);
@@ -113,7 +114,16 @@ export function GenerateBillForm({
   const usedTaxes = new Set(selectedSessions.map((s) => s.taxId));
   const commonTax = usedTaxes.size > 1 ? null : ([...usedTaxes][0] ?? taxId);
   const chargesTaxValue = chargesTax ?? selectedSessions[0]?.taxId ?? taxId;
-  const hasCharges = [transportCharges, fuelCharges, extraCharges, discount].some((v) => toPaise(v) !== 0);
+  // Each charge is added to the bill, or (ticked) taken off its total after tax.
+  const chargeLines = [
+    { label: "Transport", paise: toPaise(transportCharges), deduct: deduct.deductTransport },
+    { label: "Fuel", paise: toPaise(fuelCharges), deduct: deduct.deductFuel },
+    { label: "Extra", paise: toPaise(extraCharges), deduct: deduct.deductExtra },
+  ].filter((c) => c.paise !== 0);
+  const deductions = chargeLines.filter((c) => c.deduct);
+  const addedPaise = chargeLines.reduce((s, c) => s + (c.deduct ? 0 : c.paise), 0);
+  const deductedPaise = deductions.reduce((s, c) => s + c.paise, 0);
+  const hasCharges = addedPaise !== 0 || toPaise(discount) !== 0;
   const groups = new Map<string, { row: typeof selectedSessions[number]; hours: number }>();
   for (const row of selectedSessions) {
     if (!row.attachment) continue;
@@ -128,10 +138,9 @@ export function GenerateBillForm({
 
   // Preview of what the server will store: each line is hours × rate rounded to
   // paise and the lines are summed (exact integer paise, see money-preview.ts).
-  const totals = useMemo(() => {
+  const totals = (() => {
     const subtotal = selectedSessions.reduce((sum, s) => sum + lineAmountPaise(s.totalHours, s.ratePerHour), 0);
-    const taxable =
-      subtotal + toPaise(transportCharges) + toPaise(fuelCharges) + toPaise(extraCharges) - toPaise(discount);
+    const taxable = subtotal + addedPaise - toPaise(discount);
     const parts = selectedSessions.map((s) => ({ taxId: s.taxId, paise: lineAmountPaise(s.totalHours, s.ratePerHour) }));
     if (hasCharges) parts.push({ taxId: chargesTaxValue, paise: taxable - subtotal });
     const { taxPaise: tax, lines: taxLines, problem: taxProblem } = previewTax(billType, parts, taxes);
@@ -143,22 +152,9 @@ export function GenerateBillForm({
       taxLines,
       taxProblem,
       dieselAdvance: fromPaise(dieselAdvance),
-      total: fromPaise(taxable + tax - dieselAdvance),
+      total: fromPaise(taxable + tax - dieselAdvance - deductedPaise),
     };
-  }, [
-    selectedSessions,
-    transportCharges,
-    fuelCharges,
-    extraCharges,
-    discount,
-    billType,
-    hasCharges,
-    chargesTaxValue,
-    taxes,
-    dieselLiters,
-    dieselRate,
-    deductDiesel,
-  ]);
+  })();
 
   const taxLineRows = taxRows({ billType, taxLines: totals.taxLines });
   const today = todayLocal();
@@ -175,6 +171,7 @@ export function GenerateBillForm({
       transportCharges: Number(fd.get("transportCharges")) || 0,
       fuelCharges: Number(fd.get("fuelCharges")) || 0,
       extraCharges: Number(fd.get("extraCharges")) || 0,
+      ...deduct,
       siteName: siteName.trim() || undefined,
       discount: Number(fd.get("discount")) || 0,
       dieselLiters,
@@ -291,52 +288,73 @@ export function GenerateBillForm({
                   />
                 )}
               </Field>
-              <Field label="Bill Date" className="col-span-2 @min-[302px]:col-span-1">
+              <Field label="Bill Date" className="col-span-2 justify-start @min-[302px]:col-span-1">
                 {(id) => <Input id={id} name="billDate" type="date" defaultValue={today} required className="h-11 px-2" />}
               </Field>
-              <Field label="Transport Charges">
-                {(id) => (
-                  <Input
-                    id={id}
-                    name="transportCharges"
-                    type="number"
-                    min="0"
-                    inputMode="decimal"
-                    value={transportCharges || ""}
-                    onChange={(e) => setTransportCharges(Number(e.target.value) || 0)}
-                    className="h-11"
-                  />
-                )}
-              </Field>
-              <Field label="Fuel Charges">
-                {(id) => (
-                  <Input
-                    id={id}
-                    name="fuelCharges"
-                    type="number"
-                    min="0"
-                    inputMode="decimal"
-                    value={fuelCharges || ""}
-                    onChange={(e) => setFuelCharges(Number(e.target.value) || 0)}
-                    className="h-11"
-                  />
-                )}
-              </Field>
-              <Field label="Extra Charges">
-                {(id) => (
-                  <Input
-                    id={id}
-                    name="extraCharges"
-                    type="number"
-                    min="0"
-                    inputMode="decimal"
-                    value={extraCharges || ""}
-                    onChange={(e) => setExtraCharges(Number(e.target.value) || 0)}
-                    className="h-11"
-                  />
-                )}
-              </Field>
-              <Field label="Discount">
+              <div className="flex min-w-0 flex-col">
+                <Field label="Transport Charges">
+                  {(id) => (
+                    <Input
+                      id={id}
+                      name="transportCharges"
+                      type="number"
+                      min="0"
+                      inputMode="decimal"
+                      value={transportCharges || ""}
+                      onChange={(e) => setTransportCharges(Number(e.target.value) || 0)}
+                      className="h-11"
+                    />
+                  )}
+                </Field>
+                <DeductCheckbox
+                  charge="transport"
+                  checked={deduct.deductTransport}
+                  onChange={(v) => setDeduct({ ...deduct, deductTransport: v })}
+                />
+              </div>
+              <div className="flex min-w-0 flex-col">
+                <Field label="Fuel Charges">
+                  {(id) => (
+                    <Input
+                      id={id}
+                      name="fuelCharges"
+                      type="number"
+                      min="0"
+                      inputMode="decimal"
+                      value={fuelCharges || ""}
+                      onChange={(e) => setFuelCharges(Number(e.target.value) || 0)}
+                      className="h-11"
+                    />
+                  )}
+                </Field>
+                <DeductCheckbox
+                  charge="fuel"
+                  checked={deduct.deductFuel}
+                  onChange={(v) => setDeduct({ ...deduct, deductFuel: v })}
+                />
+              </div>
+              <div className="flex min-w-0 flex-col">
+                <Field label="Extra Charges">
+                  {(id) => (
+                    <Input
+                      id={id}
+                      name="extraCharges"
+                      type="number"
+                      min="0"
+                      inputMode="decimal"
+                      value={extraCharges || ""}
+                      onChange={(e) => setExtraCharges(Number(e.target.value) || 0)}
+                      className="h-11"
+                    />
+                  )}
+                </Field>
+                <DeductCheckbox
+                  charge="extra"
+                  checked={deduct.deductExtra}
+                  onChange={(v) => setDeduct({ ...deduct, deductExtra: v })}
+                />
+              </div>
+              <Field label="Discount" className="justify-start">
                 {(id) => (
                   <Input
                     id={id}
@@ -473,12 +491,10 @@ export function GenerateBillForm({
               <dt>Hours × Rate ({totalHours} hrs)</dt>
               <dd className="shrink-0 tabular-nums">{formatCurrency(totals.subtotal)}</dd>
             </div>
-            {(transportCharges > 0 || fuelCharges > 0 || extraCharges > 0) && (
+            {addedPaise > 0 && (
               <div className="flex justify-between gap-3 text-muted-foreground">
-                <dt>Transport + Fuel + Extra</dt>
-                <dd className="shrink-0 tabular-nums">
-                  {formatCurrency(fromPaise(toPaise(transportCharges) + toPaise(fuelCharges) + toPaise(extraCharges)))}
-                </dd>
+                <dt>{chargeLines.filter((c) => !c.deduct).map((c) => c.label).join(" + ")}</dt>
+                <dd className="shrink-0 tabular-nums">{formatCurrency(fromPaise(addedPaise))}</dd>
               </div>
             )}
             {discount > 0 && (
@@ -499,6 +515,12 @@ export function GenerateBillForm({
                 <dd className="shrink-0 tabular-nums">-{formatCurrency(totals.dieselAdvance)}</dd>
               </div>
             )}
+            {deductions.map((d) => (
+              <div key={d.label} className="flex justify-between gap-3 text-muted-foreground">
+                <dt>{d.label} (deducted)</dt>
+                <dd className="shrink-0 tabular-nums">-{formatCurrency(fromPaise(d.paise))}</dd>
+              </div>
+            ))}
             <div className="mt-2 flex justify-between gap-3 border-t pt-2 text-lg font-bold">
               <dt>Total</dt>
               <dd className="tabular-nums">{formatCurrency(totals.total)}</dd>
@@ -562,6 +584,7 @@ export function GenerateBillForm({
           transportCharges,
           fuelCharges,
           extraCharges,
+          ...deduct,
           bucketCharge: 0,
           breakerCharge: 0,
           discount,

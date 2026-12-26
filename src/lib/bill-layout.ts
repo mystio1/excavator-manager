@@ -34,14 +34,15 @@ const cents = (v: number) => Math.round(v * 100) / 100;
 const hiring = (name?: string | null, number?: string | null) =>
   `Hiring Of ${name ?? ""}${/machine$/i.test(name ?? "") ? "" : " Machine"}${number ? ` (${number})` : ""}`;
 
-const chargesOf = (b: Bill) =>
+/** The charges on a bill: those added to it, or those deducted from its total. */
+export const chargesOf = (b: Omit<Bill, "items">, deducted = false) =>
   [
-    { label: "Transportation Charges", amount: b.transportCharges },
-    { label: "Fuel Charges", amount: b.fuelCharges },
-    { label: "Extra Charges", amount: b.extraCharges },
-    { label: "Bucket Charge", amount: b.bucketCharge },
-    { label: "Breaker Charge", amount: b.breakerCharge },
-  ].filter((c) => c.amount > 0);
+    { label: "Transportation Charges", amount: b.transportCharges, deduct: b.deductTransport },
+    { label: "Fuel Charges", amount: b.fuelCharges, deduct: b.deductFuel },
+    { label: "Extra Charges", amount: b.extraCharges, deduct: b.deductExtra },
+    { label: "Bucket Charge", amount: b.bucketCharge, deduct: false },
+    { label: "Breaker Charge", amount: b.breakerCharge, deduct: false },
+  ].filter((c) => c.amount > 0 && !!c.deduct === deducted);
 
 export function billRows(bill: Bill): BillRow[] {
   const rows: BillRow[] = [];
@@ -89,6 +90,7 @@ export function billTotalRows(bill: Bill): BillTotalRow[] {
       value: `- ${billMoney(bill.dieselAdvance ?? 0)}`,
     });
   }
+  for (const c of chargesOf(bill, true)) rows.push({ label: `Less: ${c.label}`, value: `- ${billMoney(c.amount)}` });
   return rows;
 }
 

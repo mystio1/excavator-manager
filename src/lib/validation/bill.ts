@@ -66,6 +66,15 @@ const dieselFields = {
   deductDiesel: z.boolean().default(true),
 };
 
+/** true = that charge comes off the total (after tax) instead of being added.
+ * Left out by an app that does not know them: a new bill then adds the charge,
+ * and an edit keeps what the bill has. */
+const deductFields = {
+  deductTransport: z.boolean().optional(),
+  deductFuel: z.boolean().optional(),
+  deductExtra: z.boolean().optional(),
+};
+
 export const generateBillSchema = z
   .object({
     customerId: z.string().min(1),
@@ -86,6 +95,7 @@ export const generateBillSchema = z
     bucketCharge: money().default(0),
     breakerCharge: money().default(0),
     discount: money().default(0),
+    ...deductFields,
     ...dieselFields,
     billType: z.enum(["GST", "NON_GST"]),
     billNumber: z.string().trim().optional(),
@@ -113,6 +123,7 @@ const chargeFields = {
   bucketCharge: money().default(0),
   breakerCharge: money().default(0),
   discount: money().default(0),
+  ...deductFields,
 };
 
 /** One line of a bill typed in by hand (Summary Bill / bill edit). `id` is

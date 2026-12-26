@@ -41,6 +41,9 @@ export function BillSummary({
             <Line key={t.label} label={t.label} value={t.amount} />
           ))}
           {totals.dieselAdvance > 0 && <Line label="Diesel Advance" value={totals.dieselAdvance} negative />}
+          {totals.deductions.map((d) => (
+            <Line key={d.label} label={`${d.label} (deducted)`} value={d.amount} negative />
+          ))}
           <div className="mt-2 flex justify-between gap-3 border-t pt-2 text-lg font-bold">
             <dt>Total</dt>
             <dd className="tabular-nums">{formatCurrency(totals.total)}</dd>

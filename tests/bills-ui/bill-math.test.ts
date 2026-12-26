@@ -30,6 +30,9 @@ const baseFields: BillFields = {
   customerId: "c1",
   billDate: "2026-10-04",
   transport: "",
+  deductTransport: false,
+  deductFuel: false,
+  deductExtra: false,
   fuel: "",
   extra: "",
   bucket: "",
@@ -118,10 +121,24 @@ describe("num", () => {
 });
 
 describe("computeTotals", () => {
+  it("takes a ticked charge off the total after tax instead of adding it", () => {
+    const fields = { ...baseFields, transport: "1000", fuel: "500", extra: "200", deductFuel: true, billType: "GST" as const, taxId: "gst-18" };
+    const t = totalsFor({ rows: [row()], fields });
+    // 8000 + 1000 + 200 is taxed; the 500 of fuel is neither added nor taxed.
+    expect(t).toMatchObject({ charges: 1200, taxable: 9200, tax: 1656, deductions: [{ label: "Fuel", amount: 500 }], total: 10356 });
+  });
+
+  it("deducts only transport on a direct bill", () => {
+    const direct = { ...emptyDirect, bucketHours: "10", bucketRate: "100" };
+    const fields = { ...baseFields, transport: "300", fuel: "50", deductTransport: true, deductFuel: true };
+    expect(totalsFor({ isDirect: true, direct, fields })).toMatchObject({ taxable: 1000, total: 700, deductions: [{ label: "Transport", amount: 300 }] });
+  });
+
   it("is all zero for an empty bill", () => {
     expect(totalsFor()).toEqual({
       subtotal: 0,
       charges: 0,
+      deductions: [],
       discount: 0,
       taxable: 0,
       tax: 0,
@@ -365,6 +382,9 @@ describe("buildPayload", () => {
       notes: "hello",
       showCustomerPhone: true,
       transportCharges: 500,
+      deductTransport: false,
+      deductFuel: false,
+      deductExtra: false,
       dieselLiters: 0,
       dieselPricePerLiter: 0,
       deductDiesel: true,

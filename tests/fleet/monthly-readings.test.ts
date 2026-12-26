@@ -75,9 +75,9 @@ describe("month-end readings", () => {
 
   it("records each month from the previous reading and leaves the machine's own meter alone", async () => {
     const id = await hired();
-    expect(await getDueReading(t.businessId, id)).toMatchObject({ periodStart: iso(start), previousMeter: 1000, suggestedMeter: 1000 });
+    expect(await getDueReading(t.businessId, id)).toMatchObject({ periodStart: iso(start), previousMeter: 1000 });
     ok(await enter(id, 1180.5));
-    expect(await getDueReading(t.businessId, id)).toMatchObject({ previousMeter: 1180.5, suggestedMeter: 1180.5 });
+    expect(await getDueReading(t.businessId, id)).toMatchObject({ previousMeter: 1180.5 });
     ok(await enter(id, 1300));
     const { due, readings } = await getMonthlyReadings(t.businessId, id);
     expect(due).toBeNull();
@@ -133,6 +133,15 @@ describe("month-end readings", () => {
     expect((await getDueReading(t.businessId, id))?.periodStart).toBe(second.periodStart);
   });
 
+  it("continues from the machine's last known meter when a hire has no opening reading", async () => {
+    const id = await hired({ startMeter: undefined });
+    await db.excavator.update({ where: { id }, data: { currentHourMeter: 14042 } });
+    expect((await getDueReading(t.businessId, id))?.previousMeter).toBe(14042);
+    expect(failed(await enter(id, 14000)).code).toBe("VALIDATION_FAILED");
+    ok(await enter(id, 14200));
+    expect((await getMonthlyReadings(t.businessId, id)).readings[0]).toMatchObject({ startMeter: 14042, endMeter: 14200, hours: 158 });
+  });
+
   it("lets a running hire get a limit later, and refuses to end before a saved month", async () => {
     const id = await hired({ startMeter: undefined });
     const hire = await db.monthlyHire.findFirstOrThrow({ where: { excavatorId: id } });
@@ -149,7 +158,7 @@ describe("month-end readings", () => {
     operatorSession.current = { operatorId: t.operatorId, businessId: t.businessId, businessFrozen: false, operatorLang: "en" };
 
     const home = await (await operatorHomeGET(fakeRequest("http://x/api/operator/home", { method: "GET" }), undefined)).json();
-    expect(Object.keys(home.monthlyReading).sort()).toEqual(["hireId", "periodEnd", "periodStart", "previousMeter", "suggestedMeter"]);
+    expect(Object.keys(home.monthlyReading).sort()).toEqual(["hireId", "periodEnd", "periodStart", "previousMeter"]);
     const post = (body: object) => operatorPOST(fakeRequest("http://x/api/operator/monthly-reading", { body }), undefined);
     const other = (await getDueReading(t.businessId, elsewhere))!;
     expect((await post({ hireId: other.hireId, periodStart: other.periodStart, endMeter: 1100 })).status).toBe(404);

@@ -33,6 +33,10 @@ export type BillPreviewData = {
   transportCharges: number;
   fuelCharges: number;
   extraCharges: number;
+  /** true = that charge comes off the total after tax instead of being added. */
+  deductTransport?: boolean;
+  deductFuel?: boolean;
+  deductExtra?: boolean;
   bucketCharge: number;
   breakerCharge: number;
   discount: number;

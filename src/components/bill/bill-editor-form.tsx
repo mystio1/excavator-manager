@@ -72,8 +72,10 @@ export function BillEditorForm({
           excavators={options.excavators}
           direct={editor.direct}
           transport={fields.transport}
+          deductTransport={fields.deductTransport}
           onChange={editor.setDirectField}
           onTransportChange={(v) => setField("transport", v)}
+          onDeductTransportChange={(v) => setField("deductTransport", v)}
         />
       ) : (
         <>
@@ -96,7 +98,12 @@ export function BillEditorForm({
             gridRef={editor.gridRef}
             tax={isGst ? { taxes: editor.taxes, fallback: fields.taxId } : null}
           />
-          <ExtraCharges fields={fields} legacy={editor.legacyCharges} onChange={(key, v) => setField(key, v)} />
+          <ExtraCharges
+            fields={fields}
+            legacy={editor.legacyCharges}
+            onChange={(key, v) => setField(key, v)}
+            onDeductChange={(key, v) => setField(key, v)}
+          />
         </>
       )}
 
@@ -186,6 +193,9 @@ export function BillEditorForm({
           transportCharges: n(fields.transport),
           fuelCharges: isDirect ? 0 : n(fields.fuel),
           extraCharges: isDirect ? 0 : n(fields.extra),
+          deductTransport: fields.deductTransport,
+          deductFuel: fields.deductFuel,
+          deductExtra: fields.deductExtra,
           bucketCharge: isDirect ? 0 : n(fields.bucket),
           breakerCharge: isDirect ? 0 : n(fields.breaker),
           discount: isDirect ? 0 : n(fields.discount),

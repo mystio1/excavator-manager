@@ -23,6 +23,8 @@ export const generateDirectBillSchema = z
     breakerRate: money().default(0),
     ...directExtras,
     transportCharges: money().default(0),
+    /** true = transport comes off the total instead of being added. */
+    deductTransport: z.boolean().optional(),
     dieselLiters: hours().default(0),
     dieselPricePerLiter: money().default(0),
     deductDiesel: z.boolean().default(true),
@@ -45,7 +47,7 @@ export const generateDirectBillSchema = z
     // Hours × rate is evaluated in the service with exact decimals; this is
     // only the "something to bill" guard, where a float product > 0 test is safe.
     (data) =>
-      data.bucketHours * data.bucketRate + data.breakerHours * data.breakerRate + data.transportCharges > 0 ||
+      data.bucketHours * data.bucketRate + data.breakerHours * data.breakerRate + (data.deductTransport ? 0 : data.transportCharges) > 0 ||
       !!data.otherTools?.length,
     { message: "Enter hours for a tool, or transport charges", path: ["bucketHours"] },
   )

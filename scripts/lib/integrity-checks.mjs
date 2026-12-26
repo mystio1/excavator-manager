@@ -9,11 +9,15 @@
 
 const SCOPE = (alias) => `($1::text IS NULL OR ${alias}."businessId" = $1)`;
 
+/** Charges the owner chose to take off the total: untaxed, subtracted after GST. */
+const DEDUCTED = `(CASE WHEN b."deductTransport" THEN b."transportCharges" ELSE 0 END
+    + CASE WHEN b."deductFuel" THEN b."fuelCharges" ELSE 0 END
+    + CASE WHEN b."deductExtra" THEN b."extraCharges" ELSE 0 END)`;
 /** taxable amount of a bill, as the application computes it before GST. */
 const TAXABLE = `(CASE WHEN b."isDirect"
     THEN b."subtotal" + b."transportCharges"
     ELSE b."subtotal" + b."transportCharges" + b."fuelCharges" + b."extraCharges"
-         + b."bucketCharge" + b."breakerCharge" - b."discount" END)`;
+         + b."bucketCharge" + b."breakerCharge" - b."discount" END - ${DEDUCTED})`;
 const TAX = `(COALESCE(b."cgst", 0) + COALESCE(b."sgst", 0) + COALESCE(b."igst", 0))`;
 
 export const CHECKS = [
@@ -63,9 +67,9 @@ export const CHECKS = [
   {
     id: "bill-total-formula",
     severity: "error",
-    title: "totalAmount = taxable amount + GST (- diesel advance on direct bills)",
+    title: "totalAmount = taxable amount + GST - diesel advance - deducted charges",
     sql: `SELECT b.id FROM "Bill" b
-          WHERE b."totalAmount" <> ${TAXABLE} + ${TAX} - (CASE WHEN b."isDirect" THEN COALESCE(b."dieselAdvance", 0) ELSE 0 END)
+          WHERE b."totalAmount" <> ${TAXABLE} + ${TAX} - COALESCE(b."dieselAdvance", 0) - ${DEDUCTED}
             AND ${SCOPE("b")}`,
   },
   {

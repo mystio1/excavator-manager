@@ -136,6 +136,29 @@ export function CheckboxField({
   );
 }
 
+/** Ticks of a new bill: fuel comes off the total, transport and extra are added. */
+export const DEDUCT_DEFAULTS = { deductTransport: false, deductFuel: true, deductExtra: false };
+
+/** Under a charge: take it off the bill total instead of adding it. */
+export function DeductCheckbox({
+  charge,
+  checked,
+  onChange,
+}: {
+  /** Names the charge for screen readers ("Deduct fuel from total"). */
+  charge: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <CheckboxField checked={checked} onChange={onChange}>
+      <span>
+        Deduct <span className="sr-only">{charge} </span>from total
+      </span>
+    </CheckboxField>
+  );
+}
+
 /** An error the screen reader announces as soon as it appears. */
 export function FormAlert({ id, className, children }: { id?: string; className?: string; children: ReactNode }) {
   return (

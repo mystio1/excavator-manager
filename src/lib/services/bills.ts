@@ -236,6 +236,9 @@ type ChargeInput = {
   bucketCharge: number;
   breakerCharge: number;
   discount: number;
+  deductTransport?: boolean;
+  deductFuel?: boolean;
+  deductExtra?: boolean;
 };
 
 /** Money typed into a form is rounded to paise once, up front, so the stored
@@ -243,10 +246,17 @@ type ChargeInput = {
  * normalBillTotals) so tests/unit/money-property.test.ts can check the server
  * against the client preview. */
 export function readCharges(input: ChargeInput) {
+  const transportCharges = round2(input.transportCharges);
+  const fuelCharges = round2(input.fuelCharges);
+  const extraCharges = round2(input.extraCharges);
   return {
-    transportCharges: round2(input.transportCharges),
-    fuelCharges: round2(input.fuelCharges),
-    extraCharges: round2(input.extraCharges),
+    transportCharges,
+    fuelCharges,
+    extraCharges,
+    // Only a charge that exists can be deducted.
+    deductTransport: !!input.deductTransport && !transportCharges.isZero(),
+    deductFuel: !!input.deductFuel && !fuelCharges.isZero(),
+    deductExtra: !!input.deductExtra && !extraCharges.isZero(),
     bucketCharge: round2(input.bucketCharge),
     breakerCharge: round2(input.breakerCharge),
     discount: round2(input.discount),
@@ -269,9 +279,28 @@ export function readDiesel(input: DieselInput) {
   };
 }
 
-/** Charges − discount: the part of a bill taxed by its "Tax on charges". */
-const netCharges = (c: ReturnType<typeof readCharges>) =>
-  sum([c.transportCharges, c.fuelCharges, c.extraCharges, c.bucketCharge, c.breakerCharge]).minus(c.discount);
+type Charges = ReturnType<typeof readCharges>;
+
+/** The charges added to the bill. */
+const addedCharges = (c: Charges) => [
+  c.deductTransport ? ZERO : c.transportCharges,
+  c.deductFuel ? ZERO : c.fuelCharges,
+  c.deductExtra ? ZERO : c.extraCharges,
+  c.bucketCharge,
+  c.breakerCharge,
+];
+
+/** The charges the owner ticked "Deduct from total" on: like the diesel
+ * advance they are never taxed and come off after tax. */
+const deductedCharges = (c: Charges) =>
+  sum([
+    c.deductTransport ? c.transportCharges : ZERO,
+    c.deductFuel ? c.fuelCharges : ZERO,
+    c.deductExtra ? c.extraCharges : ZERO,
+  ]);
+
+/** Added charges − discount: the part of a bill taxed by its "Tax on charges". */
+const netCharges = (c: Charges) => sum(addedCharges(c)).minus(c.discount);
 
 type AppliedTax = { bill: BillTax; itemTaxes: (TaxSnapshot | null)[]; chargesTax: TaxSnapshot | null };
 
@@ -299,9 +328,9 @@ async function applyTax(
   return checkBillTax(parts, bill) ?? { bill, itemTaxes, chargesTax };
 }
 
-/** null for "no charges and no discount", so they need no tax. */
-const taxedCharges = (c: ReturnType<typeof readCharges>) =>
-  Object.values(c).some((v) => !v.isZero()) ? netCharges(c) : null;
+/** null for "no added charges and no discount", so they need no tax. */
+const taxedCharges = (c: Charges) =>
+  [...addedCharges(c), c.discount].some((v) => !v.isZero()) ? netCharges(c) : null;
 
 const jsonOrNull = (value: object | null) => (value === null ? Prisma.DbNull : (value as Prisma.InputJsonValue));
 
@@ -315,25 +344,26 @@ const taxColumns = ({ bill, chargesTax }: AppliedTax) => ({
   chargesTax: jsonOrNull(chargesTax),
 });
 
-/** subtotal + charges − discount, the tax on that, and the grand total. Exact
+/** subtotal + added charges − discount, the tax on that, and the grand total
+ * (after the diesel advance and any deducted charges). Exact
  * decimal arithmetic, ROUND_HALF_UP to 2 dp (see src/lib/money.ts). */
 export function normalBillTotals(
   subtotal: Decimal,
-  charges: ReturnType<typeof readCharges>,
+  charges: Charges,
   tax: Decimal,
   /** Diesel supplied by the customer, taken off AFTER tax — it is a payment
    * against the bill, not a reduction of what is being taxed. */
   dieselAdvance: Decimal = ZERO,
 ) {
   const taxable = subtotal.plus(netCharges(charges));
-  return { taxable, total: round2(taxable.plus(tax).minus(dieselAdvance)) };
+  return { taxable, total: round2(taxable.plus(tax).minus(dieselAdvance).minus(deductedCharges(charges))) };
 }
 
 /** A bill can never total less than zero (the database refuses it too) nor
  * more than the column holds. */
 function checkTotal(total: Decimal): ServiceFailure | null {
   if (total.lt(0)) {
-    return fail("VALIDATION_FAILED", "The bill total can't be negative — the discount or diesel advance is larger than the charges");
+    return fail("VALIDATION_FAILED", "The bill total can't be negative — the discount, diesel advance or deducted charges are larger than the bill");
   }
   if (total.gt(MAX_TOTAL)) return fail("VALIDATION_FAILED", "The bill total is too large");
   return null;
@@ -675,6 +705,7 @@ function directBillAmounts(
     breakerRate: number;
     otherTools?: DirectTool[];
     transportCharges: number;
+    deductTransport?: boolean;
   } & DieselInput,
 ) {
   const bucketHours = round2(input.bucketHours);
@@ -683,6 +714,7 @@ function directBillAmounts(
   const breakerRate = round2(input.breakerRate);
   const { dieselLiters, dieselPricePerLiter, dieselAdvance } = readDiesel(input);
   const transportCharges = round2(input.transportCharges);
+  const deductTransport = !!input.deductTransport && !transportCharges.isZero();
 
   const otherTools = (input.otherTools ?? []).map((t) => ({
     name: t.name,
@@ -695,7 +727,7 @@ function directBillAmounts(
     lineAmount(breakerHours, breakerRate),
     ...otherTools.map((t) => lineAmount(t.hours, t.rate)),
   ]);
-  const taxable = round2(subtotal.plus(transportCharges));
+  const taxable = round2(subtotal.plus(deductTransport ? ZERO : transportCharges));
 
   return {
     bucketHours,
@@ -707,9 +739,11 @@ function directBillAmounts(
     dieselPricePerLiter,
     dieselAdvance,
     transportCharges,
+    deductTransport,
     subtotal,
     taxable,
-    totalWith: (tax: Decimal) => round2(taxable.plus(tax).minus(dieselAdvance)),
+    totalWith: (tax: Decimal) =>
+      round2(taxable.plus(tax).minus(dieselAdvance).minus(deductTransport ? transportCharges : ZERO)),
   };
 }
 
@@ -770,6 +804,7 @@ export async function createDirectBill(
         billDate: new Date(input.billDate),
         subtotal: amounts.subtotal,
         transportCharges: amounts.transportCharges,
+        deductTransport: amounts.deductTransport,
         ...taxColumns(tax),
         buyerGstin: input.buyerGstin || null,
         totalAmount: total,
@@ -876,7 +911,11 @@ export async function updateBill(
       const machine = await tx.excavator.findFirst({ where: { id: input.excavatorId, businessId }, select: { id: true } });
       if (!machine) return fail("NOT_FOUND", "Machine not found");
 
-      const amounts = directBillAmounts({ ...input, otherTools: input.otherTools ?? readOtherTools(bill.otherTools) });
+      const amounts = directBillAmounts({
+        ...input,
+        otherTools: input.otherTools ?? readOtherTools(bill.otherTools),
+        deductTransport: input.deductTransport ?? bill.deductTransport,
+      });
       const tax = await applyTax(tx, businessId, input, [{ amount: amounts.taxable }], null, saved);
       if (isFailure(tax)) return tax;
       total = amounts.totalWith(tax.bill.tax);
@@ -896,6 +935,7 @@ export async function updateBill(
         dieselPricePerLiter: amounts.dieselPricePerLiter,
         dieselAdvance: amounts.dieselAdvance,
         transportCharges: amounts.transportCharges,
+        deductTransport: amounts.deductTransport,
         subtotal: amounts.subtotal,
         ...taxColumns(tax),
         totalAmount: total,
@@ -917,7 +957,12 @@ export async function updateBill(
       // unique index): if a payload repeats a line id, only the first keeps it.
       const linked = new Set<string>();
       const lines = buildSummaryLines(inputItems);
-      const charges = readCharges(input);
+      const charges = readCharges({
+        ...input,
+        deductTransport: input.deductTransport ?? bill.deductTransport,
+        deductFuel: input.deductFuel ?? bill.deductFuel,
+        deductExtra: input.deductExtra ?? bill.deductExtra,
+      });
       const tax = await applyTax(
         tx,
         businessId,
@@ -1192,6 +1237,9 @@ export function toBillPreviewData(bill: NonNullable<Awaited<ReturnType<typeof ge
     transportCharges: toNumOr0(bill.transportCharges),
     fuelCharges: toNumOr0(bill.fuelCharges),
     extraCharges: toNumOr0(bill.extraCharges),
+    deductTransport: bill.deductTransport,
+    deductFuel: bill.deductFuel,
+    deductExtra: bill.deductExtra,
     bucketCharge: toNumOr0(bill.bucketCharge),
     breakerCharge: toNumOr0(bill.breakerCharge),
     discount: toNumOr0(bill.discount),

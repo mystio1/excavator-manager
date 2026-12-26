@@ -58,10 +58,22 @@ export function commonTaxId(rows: Row[], fields: Pick<BillFields, "taxId">): str
   return used.size === 0 ? fields.taxId : used.size === 1 ? [...used][0] : null;
 }
 
-const CHARGE_KEYS = ["transport", "fuel", "extra", "bucket", "breaker", "discount"] as const;
-/** Charges or a discount typed in, so they need a tax of their own. */
-export const hasCharges = (fields: Pick<BillFields, (typeof CHARGE_KEYS)[number]>): boolean =>
-  CHARGE_KEYS.some((k) => toPaise(num(fields[k])) !== 0);
+type ChargeFields = Pick<
+  BillFields,
+  "transport" | "fuel" | "extra" | "bucket" | "breaker" | "discount" | "deductTransport" | "deductFuel" | "deductExtra"
+>;
+/** The charges typed in, in paise: added to the bill, or deducted from its total. */
+const chargeLines = (f: ChargeFields, deducted: boolean) =>
+  [
+    { label: "Transport", paise: toPaise(num(f.transport)), deduct: f.deductTransport },
+    { label: "Fuel", paise: toPaise(num(f.fuel)), deduct: f.deductFuel },
+    { label: "Extra", paise: toPaise(num(f.extra)), deduct: f.deductExtra },
+    { label: "Bucket Charge", paise: toPaise(num(f.bucket)), deduct: false },
+    { label: "Breaker Charge", paise: toPaise(num(f.breaker)), deduct: false },
+  ].filter((c) => c.paise !== 0 && c.deduct === deducted);
+/** Added charges or a discount typed in, so they need a tax of their own. */
+export const hasCharges = (fields: ChargeFields): boolean =>
+  chargeLines(fields, false).length > 0 || toPaise(num(fields.discount)) !== 0;
 
 // ---- totals ---------------------------------------------------------------
 
@@ -78,6 +90,9 @@ export function computeTotals(input: {
     | "bucket"
     | "breaker"
     | "discount"
+    | "deductTransport"
+    | "deductFuel"
+    | "deductExtra"
     | "billType"
     | "taxId"
     | "chargesTaxId"
@@ -87,8 +102,11 @@ export function computeTotals(input: {
   >;
 }): BillTotals {
   const { isDirect, rows, direct, fields, taxes } = input;
+  // A direct bill has transport only.
+  const charged = isDirect ? { ...fields, fuel: "", extra: "", bucket: "", breaker: "" } : fields;
+  const charges = chargeLines(charged, false).reduce((s, c) => s + c.paise, 0);
+  const deductions = chargeLines(charged, true);
   let subtotal: number;
-  let charges: number;
   let discount = 0;
   // Diesel the customer supplied is an advance, so it comes off AFTER tax.
   const dieselAdvance = fields.deductDiesel
@@ -99,15 +117,8 @@ export function computeTotals(input: {
       lineAmountPaise(num(direct.bucketHours), num(direct.bucketRate)) +
       lineAmountPaise(num(direct.breakerHours), num(direct.breakerRate)) +
       billedTools(direct.otherTools).reduce((s, t) => s + lineAmountPaise(t.hours, t.rate), 0);
-    charges = toPaise(num(fields.transport));
   } else {
     subtotal = rows.reduce((s, r) => s + lineAmountPaise(num(r.hours), num(r.rate)), 0);
-    charges =
-      toPaise(num(fields.transport)) +
-      toPaise(num(fields.fuel)) +
-      toPaise(num(fields.extra)) +
-      toPaise(num(fields.bucket)) +
-      toPaise(num(fields.breaker));
     discount = toPaise(num(fields.discount));
   }
   const taxable = subtotal + charges - discount;
@@ -121,6 +132,7 @@ export function computeTotals(input: {
   return {
     subtotal: fromPaise(subtotal),
     charges: fromPaise(charges),
+    deductions: deductions.map((d) => ({ label: d.label, amount: fromPaise(d.paise) })),
     discount: fromPaise(discount),
     taxable: fromPaise(taxable),
     tax: fromPaise(tax),
@@ -128,7 +140,7 @@ export function computeTotals(input: {
     taxProblem,
     hours: fromPaise(hours),
     dieselAdvance: fromPaise(dieselAdvance),
-    total: fromPaise(taxable + tax - dieselAdvance),
+    total: fromPaise(deductions.reduce((s, d) => s - d.paise, taxable + tax - dieselAdvance)),
   };
 }
 
@@ -197,6 +209,7 @@ export function buildPayload(input: {
     notes: f.notes.trim() || undefined,
     showCustomerPhone: f.showCustomerPhone,
     transportCharges: num(f.transport),
+    deductTransport: f.deductTransport,
     dieselLiters: num(f.dieselLiters),
     dieselPricePerLiter: num(f.dieselRate),
     deductDiesel: f.deductDiesel,
@@ -232,6 +245,8 @@ export function buildPayload(input: {
     chargesTaxId: isGst && hasCharges(f) ? taxIdForServer(chargesTaxId(rows, f)) : undefined,
     fuelCharges: num(f.fuel),
     extraCharges: num(f.extra),
+    deductFuel: f.deductFuel,
+    deductExtra: f.deductExtra,
     bucketCharge: num(f.bucket),
     breakerCharge: num(f.breaker),
     discount: num(f.discount),

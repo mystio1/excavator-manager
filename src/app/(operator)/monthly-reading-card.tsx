@@ -47,22 +47,19 @@ export function MonthlyReadingCard({ due, lang }: { due: DueReading; lang: Opera
           <p className="text-sm text-muted-foreground">
             {t("monthly.ask", { from: formatDate(new Date(due.periodStart)), to: formatDate(new Date(due.periodEnd)) })}
           </p>
-          {due.previousMeter !== null && (
-            <p className="flex justify-between text-sm">
-              <span className="text-muted-foreground">{t("monthly.previous")}</span>
-              <span className="font-semibold">{formatHours(due.previousMeter)}</span>
-            </p>
-          )}
+          <p className="flex justify-between text-sm">
+            <span className="text-muted-foreground">{t("monthly.previous")}</span>
+            <span className="font-semibold">{formatHours(due.previousMeter)}</span>
+          </p>
           <Label htmlFor="monthly-end-meter" className="text-base">{t("monthly.reading")}</Label>
           <Input
             id="monthly-end-meter"
             name="endMeter"
             type="number"
             inputMode="decimal"
-            min={due.previousMeter ?? 0}
+            min={due.previousMeter}
             step="0.01"
             required
-            defaultValue={due.suggestedMeter}
             className="h-12 text-base"
           />
           {error && <p role="alert" className="text-sm font-medium text-destructive">{otMsg(lang, error)}</p>}

@@ -43,6 +43,9 @@ export type BillFormInitial = {
   transportCharges: number;
   fuelCharges: number;
   extraCharges: number;
+  deductTransport: boolean;
+  deductFuel: boolean;
+  deductExtra: boolean;
   bucketCharge: number;
   breakerCharge: number;
   discount: number;
@@ -100,6 +103,10 @@ export type BillFields = {
   transport: string;
   fuel: string;
   extra: string;
+  /** Ticked: the charge comes off the total after tax instead of being added. */
+  deductTransport: boolean;
+  deductFuel: boolean;
+  deductExtra: boolean;
   bucket: string;
   breaker: string;
   discount: string;
@@ -137,8 +144,10 @@ export type DirectFields = {
 /** Everything below is in rupees (hours for `hours`), already rounded to paise. */
 export type BillTotals = {
   subtotal: number;
-  /** Transport + fuel + extra + bucket + breaker charges. */
+  /** Added transport + fuel + extra + bucket + breaker charges. */
   charges: number;
+  /** Charges taken off the total instead, by name. */
+  deductions: { label: string; amount: number }[];
   discount: number;
   taxable: number;
   tax: number;

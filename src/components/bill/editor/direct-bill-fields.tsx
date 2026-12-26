@@ -3,7 +3,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/native-select";
-import { Field, MachineOptions, MoneyField } from "./form-parts";
+import { Field, MachineOptions, MoneyField, DeductCheckbox } from "./form-parts";
 import { MeterFields, OtherToolsFields } from "../other-tools";
 import type { BillFormOptions, DirectFields } from "./types";
 
@@ -14,14 +14,18 @@ export function DirectBillFields({
   excavators,
   direct,
   transport,
+  deductTransport,
   onChange,
   onTransportChange,
+  onDeductTransportChange,
 }: {
   excavators: BillFormOptions["excavators"];
   direct: DirectFields;
   transport: string;
+  deductTransport: boolean;
   onChange: <K extends keyof DirectFields>(key: K, value: DirectFields[K]) => void;
   onTransportChange: (value: string) => void;
+  onDeductTransportChange: (checked: boolean) => void;
 }) {
   return (
     <Card>
@@ -82,7 +86,10 @@ export function DirectBillFields({
           onStartChange={(v) => onChange("startMeter", v)}
           onEndChange={(v) => onChange("endMeter", v)}
         />
-        <MoneyField label="Transport Charges" value={transport} onChange={onTransportChange} />
+        <div className="flex flex-col">
+          <MoneyField label="Transport Charges" value={transport} onChange={onTransportChange} />
+          <DeductCheckbox charge="transport" checked={deductTransport} onChange={onDeductTransportChange} />
+        </div>
       </CardContent>
     </Card>
   );

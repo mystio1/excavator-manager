@@ -27,7 +27,7 @@ npm run audit:integrity -- --json            # for a scheduled job
 | `bill-paid-within-total` | 0 ≤ paid ≤ total on every bill; every payment is > 0 | error |
 | `bill-subtotal-equals-items` | normal bill: subtotal = sum of line amounts | error |
 | `bill-item-amount` | line amount = ROUND(hours × rate, 2) | error |
-| `bill-total-formula` | total = taxable + CGST + SGST + IGST (− diesel advance on direct bills); taxable = subtotal + charges − discount (direct bills: subtotal + transport) | error |
+| `bill-total-formula` | total = taxable + CGST + SGST + IGST − diesel advance − deducted charges; taxable = subtotal + added charges − discount (direct bills: subtotal + transport if added). A charge with its `deduct…` flag set is deducted, never taxed | error |
 | `direct-bill-subtotal` | direct bill subtotal = bucket line + breaker line, each rounded | error |
 | `bill-gst-amount` | GST bill: CGST + SGST = ROUND(taxable × rate / 100, 2); non-GST bill carries no tax | error |
 

@@ -909,7 +909,8 @@ export async function getProfitOverview(businessId: string, range?: DashboardRan
         _sum: { amount: true },
       }),
       db.bill.aggregate({ where: { businessId, isDirect: true, billDate: inRange }, _sum: { subtotal: true } }),
-      db.bill.aggregate({
+      db.bill.groupBy({
+        by: ["deductTransport", "deductFuel", "deductExtra"],
         where: { businessId, billDate: inRange },
         _sum: {
           transportCharges: true,
@@ -936,9 +937,19 @@ export async function getProfitOverview(businessId: string, range?: DashboardRan
   const rental = hireTotal(await hiresFor(businessId), start, end);
   const workRevenue = round2(dec(work.revenue).plus(rental));
   const otherBillLines = round2(sum([unlinkedItems._sum.amount, directBills._sum.subtotal]));
-  const c = billCharges._sum;
+  // A charge deducted from its bill is not income (nor does it lower the work's value, like customer diesel).
   const charges = round2(
-    sum([c.transportCharges, c.fuelCharges, c.extraCharges, c.bucketCharge, c.breakerCharge]).minus(dec(c.discount)),
+    sum(
+      billCharges.map(({ _sum: c, ...g }) =>
+        sum([
+          g.deductTransport ? 0 : c.transportCharges,
+          g.deductFuel ? 0 : c.fuelCharges,
+          g.deductExtra ? 0 : c.extraCharges,
+          c.bucketCharge,
+          c.breakerCharge,
+        ]).minus(dec(c.discount)),
+      ),
+    ),
   );
   const revenue = round2(sum([workRevenue, otherBillLines, charges]));
 
