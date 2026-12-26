@@ -11,8 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
+// apiFetch turns ISO timestamps back into Date objects, so `start` is a Date here, never a string.
 export type ActiveHire = {
-  id: string; start: string; rate: number; party?: string; location?: string; contact?: string;
+  id: string; start: Date; rate: number; party?: string; location?: string; contact?: string;
 };
 
 export function MonthlyMode({ id, hire }: { id: string; hire: ActiveHire | null }) {
@@ -26,6 +27,7 @@ export function MonthlyMode({ id, hire }: { id: string; hire: ActiveHire | null 
     setOpen(false);
   });
   const today = businessDay();
+  const startDay = hire?.start.toISOString().slice(0, 10);
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger render={<Button className="h-11" variant={hire ? "default" : "secondary"} />}>
       <CalendarDays className="size-4" /> {hire ? "Monthly Mode active" : "Monthly Mode"}
@@ -34,7 +36,7 @@ export function MonthlyMode({ id, hire }: { id: string; hire: ActiveHire | null 
       <DialogHeader><DialogTitle>Monthly Mode</DialogTitle></DialogHeader>
       <form className="grid gap-4 text-sm" onSubmit={e => { e.preventDefault(); void run(new FormData(e.currentTarget)); }}>
         {hire ? <div className="rounded-xl bg-muted p-3 break-words">
-          <strong>{formatCurrency(hire.rate)} / month from {hire.start.slice(0, 10)}</strong>
+          <strong>{formatCurrency(hire.rate)} / month from {startDay}</strong>
           <p>{[hire.party, hire.location, hire.contact].filter(Boolean).join(" / ")}</p>
         </div> : <>
           <label>Monthly rate (INR)<Input name="rate" type="number" required min="0.01" step="0.01" max="1000000000" /></label>
@@ -43,7 +45,7 @@ export function MonthlyMode({ id, hire }: { id: string; hire: ActiveHire | null 
           <label>Contact info (optional)<Input name="contact" maxLength={200} /></label>
         </>}
         <label>{hire ? "Last paid day" : "Start date"}<Input name="date" type="date" defaultValue={today}
-          required min={hire?.start.slice(0, 10) ?? "1900-01-01"} max={today} /></label>
+          required min={startDay ?? "1900-01-01"} max={today} /></label>
         <p className="text-muted-foreground">Revenue accrues every calendar day, including both dates. The monthly rate is divided by the days in that month. Separate invoices still count as additional revenue.</p>
         {error && <p role="alert" className="text-destructive">{error}</p>}
         <Button type="submit" disabled={pending}>{pending ? "Saving..." : hire ? "End Monthly Mode" : "Start Monthly Mode"}</Button>
