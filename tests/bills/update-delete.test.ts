@@ -38,6 +38,7 @@ const line = ({ id, hours, rate, site }: LineSpec, t0: TestTenant) => ({
   ...(id ? { id } : {}),
   excavatorId: t0.excavatorId,
   siteName: site ?? "Edited Site",
+  attachment: "Bucket",
   fromDate: "2026-10-01",
   toDate: "2026-10-01",
   hours,

@@ -1,8 +1,10 @@
 "use client";
 
+import { useMemo } from "react";
+
 import { useRouter } from "next/navigation";
 import { useSWRConfig } from "swr";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, newIdempotencyKey } from "@/lib/api-client";
 import { useApiForm } from "@/lib/use-api-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,10 +14,14 @@ import { Card, CardContent } from "@/components/ui/card";
 export function AddCustomerForm() {
   const router = useRouter();
   const { mutate } = useSWRConfig();
+  // One key per form, so a retry of THIS submission replays the first result
+  // rather than adding a second customer with the same name.
+  const idempotencyKey = useMemo(() => newIdempotencyKey(), []);
   const { error, pending, run } = useApiForm(async (body: Record<string, unknown>) => {
     const { customer } = await apiFetch<{ customer: { id: string } }>("/api/customers", {
       method: "POST",
       body: JSON.stringify(body),
+      idempotencyKey,
     });
     await mutate((key) => typeof key === "string" && key.startsWith("/api/customers"));
     router.push(`/customers/detail?id=${customer.id}`);

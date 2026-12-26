@@ -158,7 +158,7 @@ const WRITES_AND_READS = (): Case[] => [
   c("GET bill export", () => billExportGET(req("GET", "/x"), ctx({ id: ids.billId }))),
   c("PATCH bill", () =>
     billPATCH(
-      req("PATCH", "/x", { body: { customerId: B.customerId, billDate: day, billNumber: "XT-1", billType: "NON_GST", items: [{ excavatorId: B.excavatorId, siteName: "S", fromDate: day, toDate: day, hours: 1, ratePerHour: 1 }] } }),
+      req("PATCH", "/x", { body: { customerId: B.customerId, billDate: day, billNumber: "XT-1", billType: "NON_GST", items: [{ attachment: "Bucket", excavatorId: B.excavatorId, siteName: "S", fromDate: day, toDate: day, hours: 1, ratePerHour: 1 }] } }),
       ctx({ id: ids.billId }),
     ),
   ),

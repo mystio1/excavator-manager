@@ -1,3 +1,4 @@
+import { getMissingRateSites } from "@/lib/services/siteAnalysis";
 import { requireBusinessApi } from "@/lib/api-auth";
 import {
   dashboardRangeFromDays,
@@ -16,7 +17,7 @@ import { dashboardQuerySchema } from "@/lib/validation/dashboard";
 const RECENT_ACTIVITY_LIMIT = 20;
 
 /** Backs the client-rendered dashboard page used by the Android bundled
- * build — same 8-way parallel batch the server-rendered web page fetches
+ * build — same parallel batch the server-rendered web page fetches
  * directly, just returned as one JSON response instead of embedded in HTML.
  * Every total is summed exactly (Decimal) and sent as a plain number. */
 export const GET = withApi("dashboard.get", async (req) => {
@@ -28,7 +29,7 @@ export const GET = withApi("dashboard.get", async (req) => {
   const query = dashboardQuerySchema.parse(Object.fromEntries(new URL(req.url).searchParams));
   const range = query.from && query.to ? dashboardRangeFromDays(query.from, query.to) : undefined;
 
-  const [summary, hoursTrend, revenueTrend, activity, machineHours, paymentCollection, profit, topCustomers] =
+  const [summary, hoursTrend, revenueTrend, activity, machineHours, paymentCollection, profit, topCustomers, missingRateSites] =
     await Promise.all([
       getDashboardSummary(businessId, range),
       getMonthlyHoursTrend(businessId),
@@ -38,6 +39,7 @@ export const GET = withApi("dashboard.get", async (req) => {
       getPaymentCollectionStatus(businessId, range),
       getProfitOverview(businessId, range),
       getTopCustomersByRevenue(businessId, 5, range),
+      getMissingRateSites(businessId),
     ]);
 
   return json({
@@ -46,6 +48,7 @@ export const GET = withApi("dashboard.get", async (req) => {
     range: query.from && query.to ? { from: query.from, to: query.to } : null,
     cards: summary.cards,
     alerts: summary.alerts,
+    missingRateSites,
     ownerName: summary.ownerName,
     siteTotals: summary.siteTotals,
     hoursTrend,

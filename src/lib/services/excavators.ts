@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { fail } from "@/lib/api-error";
 import { recordAudit, type AuditActor } from "@/lib/audit";
 import { isStale, lockBusiness, resourceModified, withTx, type Tx } from "@/lib/tx";
-import { computeServiceStatus } from "@/lib/services/serviceStatus";
+import { computeServiceStatus, latestBasic } from "@/lib/services/serviceStatus";
 import { listOpenWorkRequestsForExcavator } from "@/lib/services/operatorWorkRequests";
 import { findOrCreateSite } from "@/lib/services/sites";
 import { lockOwnedExcavator, roundHours } from "@/lib/services/workSessions";
@@ -29,10 +29,7 @@ export async function listExcavators(businessId: string) {
         },
         currentOperator: { select: { id: true, name: true } },
         currentSite: { select: { name: true } },
-        serviceRecords: {
-          orderBy: [{ serviceDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-          take: 1,
-        },
+        serviceRecords: latestBasic,
       },
     }),
     getMaintenanceSettings(businessId),
@@ -47,7 +44,6 @@ export async function listExcavators(businessId: string) {
       serviceIntervalHrs: excavator.serviceIntervalHrs,
       businessDefaultIntervalHrs: defaultInterval,
       lastServiceHourMeter: lastService?.hourMeterAtService,
-      lastServiceNextDueHour: lastService?.nextServiceDueHour,
       dueSoonThresholdHrs: maintenanceAlertThresholdHrs,
     });
 
@@ -123,7 +119,7 @@ export async function getExcavatorDetail(businessId: string, id: string) {
       },
       currentOperator: { select: { id: true, name: true, mobile: true } },
       currentSite: { select: { id: true, name: true } },
-      serviceRecords: { orderBy: [{ serviceDate: "desc" }, { createdAt: "desc" }, { id: "desc" }], take: 1 },
+      serviceRecords: latestBasic,
     },
   });
 
@@ -154,7 +150,6 @@ export async function getExcavatorDetail(businessId: string, id: string) {
     serviceIntervalHrs: excavator.serviceIntervalHrs,
     businessDefaultIntervalHrs: defaultInterval,
     lastServiceHourMeter: lastService?.hourMeterAtService,
-    lastServiceNextDueHour: lastService?.nextServiceDueHour,
     dueSoonThresholdHrs: maintenanceAlertThresholdHrs,
   });
 
@@ -232,6 +227,9 @@ export async function archiveExcavator(
     if (!before) return fail("NOT_FOUND", "Machine not found");
     if (isStale(before.version, opts?.expectedVersion)) return resourceModified("machine");
     if (before.isArchived) return { ok: true, version: before.version } as const;
+    if (await tx.monthlyHire.findFirst({ where: { businessId, excavatorId: id, end: null } })) {
+      return fail("CONFLICT", "End Monthly Mode before deleting this machine.");
+    }
 
     const after = await tx.excavator.update({
       where: { id, businessId },

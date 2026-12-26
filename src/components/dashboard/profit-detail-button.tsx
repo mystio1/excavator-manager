@@ -31,6 +31,7 @@ export function ProfitDetailButton({ profit, periodLabel }: { profit: Profit; pe
 
         <Section title="Revenue — what all machines earned">
           <Line label={`Work done (${formatHours(r.workHours)})`} value={r.work} />
+          <Sub label="monthly hire" value={r.rental} />
           <Sub label="already billed (bill amounts)" value={r.workBilled} />
           <Sub label="not billed yet (hours × site rate)" value={r.workUnbilled} />
           {r.unpricedHours > 0 && (
@@ -68,12 +69,7 @@ export function ProfitDetailButton({ profit, periodLabel }: { profit: Profit; pe
               {e.uncostedLitres} L of diesel is not costed because no diesel price is set.{" "}
               <Link href="/settings" className="font-semibold underline">
                 Set it in Settings
-              </Link>{" "}
-              or record diesel purchases in{" "}
-              <Link href="/expenses" className="font-semibold underline">
-                Expenses
-              </Link>
-              .
+              </Link>.
             </Warn>
           )}
 

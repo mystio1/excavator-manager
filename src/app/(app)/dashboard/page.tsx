@@ -27,6 +27,7 @@ import type { Plain } from "@/lib/plain";
 import { swrFetcher } from "@/lib/api-client";
 import { formatCurrency, formatCurrencyCompact } from "@/lib/utils/currency";
 import { SummaryCard } from "@/components/dashboard/summary-card";
+import { MissingRateAlert, type MissingRateSites } from "@/components/missing-rate-alert";
 import { AlertBanner } from "@/components/dashboard/alert-banner";
 import { MonthlyBarChart } from "@/components/dashboard/monthly-bar-chart";
 import { HoursDetailButton } from "@/components/dashboard/hours-detail-button";
@@ -46,6 +47,7 @@ type Summary = Plain<Awaited<ReturnType<typeof getDashboardSummary>>>;
 type DashboardData = {
   range?: { from: string; to: string } | null;
   cards: Summary["cards"];
+  missingRateSites?: MissingRateSites;
   alerts: Summary["alerts"];
   ownerName: Summary["ownerName"];
   hoursTrend: Plain<Awaited<ReturnType<typeof getMonthlyHoursTrend>>>;
@@ -90,6 +92,8 @@ export default function DashboardPage() {
   // blanking the whole screen to a spinner.
   const { data } = useSWR<DashboardData>(`/api/dashboard?from=${range.from}&to=${range.to}`, swrFetcher, {
     keepPreviousData: true,
+    refreshInterval: 60_000,
+    revalidateOnFocus: true,
   });
   usePageTitle("Dashboard");
 
@@ -128,6 +132,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      <MissingRateAlert sites={data.missingRateSites} />
       <AlertBanner alerts={alerts} />
 
       {/* Critical KPIs */}

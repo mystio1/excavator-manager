@@ -138,6 +138,7 @@ fails if this file is stale. Do not edit by hand.
 | `/api/sites` | GET | business owner | session.businessId |  |  |  |  |
 | `/api/sites` | POST | business owner | session.businessId |  |  |  |  |
 | `/api/support/businesses` | GET | support token | businessCode (support only) |  |  |  |  |
+| `/api/support/businesses` | POST | support token | businessCode (support only) |  |  |  |  |
 | `/api/support/clear-data` | POST | support token | businessCode (support only) |  |  |  |  |
 | `/api/support/freeze` | POST | support token | businessCode (support only) |  |  |  |  |
 | `/api/support/impersonate` | POST | support token | businessCode (support only) | yes |  |  |  |
@@ -149,4 +150,4 @@ fails if this file is stale. Do not edit by hand.
 | `/api/work-sessions/[id]` | PATCH | business owner | session.businessId |  |  | yes |  |
 | `/api/work-sessions/[id]` | DELETE | business owner | session.businessId |  |  | yes |  |
 
-**134** route/method pairs: **120** authenticated, **14** public (each justified above).
+**135** route/method pairs: **121** authenticated, **14** public (each justified above).

@@ -1,8 +1,9 @@
+import { hiresFor, hireTotal } from "./monthly";
 import { db } from "@/lib/db";
 import { dec, round2, sum, toNumber } from "@/lib/money";
 import { billTotalsByCustomer } from "@/lib/services/financials";
 import { getDieselLitresByMachine, getSiteTotals, getWorkTotals } from "@/lib/services/siteAnalysis";
-import { computeServiceStatus } from "@/lib/services/serviceStatus";
+import { computeServiceStatus, latestBasic } from "@/lib/services/serviceStatus";
 import { getSalaryBreakdownForMonth, getTotalSalaryDue } from "@/lib/services/salary";
 import { currentMonthRange } from "@/lib/utils/dates";
 
@@ -152,7 +153,7 @@ export async function getAlerts(businessId: string) {
           currentHourMeter: true,
           startingHourMeter: true,
           serviceIntervalHrs: true,
-          serviceRecords: { orderBy: { serviceDate: "desc" }, take: 1, select: { hourMeterAtService: true, nextServiceDueHour: true } },
+          serviceRecords: latestBasic,
         },
       }),
       db.dailyWorkLog.count({ where: { status: "PENDING", workSession: { businessId } } }),
@@ -202,20 +203,19 @@ export async function getAlerts(businessId: string) {
       serviceIntervalHrs: excavator.serviceIntervalHrs,
       businessDefaultIntervalHrs: business.defaultServiceIntervalHrs,
       lastServiceHourMeter: lastService?.hourMeterAtService,
-      lastServiceNextDueHour: lastService?.nextServiceDueHour,
       dueSoonThresholdHrs: business.maintenanceAlertThresholdHrs,
     });
     const href = `/excavators/detail?id=${excavator.id}`;
     if (serviceStatus.overdue) {
       alerts.push({
         level: "danger",
-        message: `${machineLabel(excavator.name, excavator.machineNumber)} service is overdue by ${Math.abs(serviceStatus.dueInHours)} hrs`,
+        message: `${machineLabel(excavator.name, excavator.machineNumber)} basic service is overdue by ${Math.abs(serviceStatus.dueInHours)} hrs`,
         href,
       });
     } else if (serviceStatus.dueSoon) {
       alerts.push({
         level: "warning",
-        message: `${machineLabel(excavator.name, excavator.machineNumber)} service due in ${serviceStatus.dueInHours} hrs`,
+        message: `${machineLabel(excavator.name, excavator.machineNumber)} basic service due in ${serviceStatus.dueInHours} hrs`,
         href,
       });
     }
@@ -335,6 +335,7 @@ export async function getMonthlyHoursTrend(businessId: string) {
 
 export async function getMonthlyRevenueTrend(businessId: string) {
   const months = getTrendMonths();
+  const hires = await hiresFor(businessId);
   const rangeStart = new Date(months[0].year, months[0].month, 1);
   const bills = await db.bill.findMany({
     where: { businessId, billDate: { gte: rangeStart } },
@@ -347,7 +348,8 @@ export async function getMonthlyRevenueTrend(businessId: string) {
         .filter((b) => b.billDate.getFullYear() === year && b.billDate.getMonth() === month)
         .map((b) => b.totalAmount),
     );
-    return { month: label, revenue: round2(revenue).toNumber() };
+    const rental = hireTotal(hires, new Date(Date.UTC(year, month, 1)), new Date(Date.UTC(year, month + 1, 0)));
+    return { month: label, revenue: round2(revenue.plus(rental)).toNumber() };
   });
 }
 
@@ -423,7 +425,7 @@ export async function getDashboardSummary(businessId: string, range?: DashboardR
     db.excavator.findMany({
       where: { businessId, isArchived: false },
       include: {
-        serviceRecords: { orderBy: { serviceDate: "desc" }, take: 1 },
+        serviceRecords: latestBasic,
       },
     }),
     // Sums the actual work-session hours (not just DailyWorkLog rows) so a
@@ -476,8 +478,10 @@ export async function getDashboardSummary(businessId: string, range?: DashboardR
     }),
   ]);
 
-  const revenueThisMonth = round2(revenueAgg._sum.totalAmount).toNumber();
-  const revenueLastMonth = round2(revenueLastMonthAgg._sum.totalAmount).toNumber();
+  const hires = await hiresFor(businessId);
+  const rentalAllTime = hireTotal(hires, new Date("1900-01-01"), new Date("9999-12-31"));
+  const revenueThisMonth = round2(dec(revenueAgg._sum.totalAmount).plus(hireTotal(hires, start, end))).toNumber();
+  const revenueLastMonth = round2(dec(revenueLastMonthAgg._sum.totalAmount).plus(hireTotal(hires, lastMonthStart, lastMonthEnd))).toNumber();
   const amountReceived = round2(receivedAgg._sum.amount).toNumber();
   const amountReceivedInRange = round2(receivedInRangeAgg._sum.amount).toNumber();
   const pendingPayments = round2(dec(pendingBillsAgg._sum.totalAmount).minus(dec(pendingBillsAgg._sum.paidAmount))).toNumber();
@@ -495,7 +499,7 @@ export async function getDashboardSummary(businessId: string, range?: DashboardR
    * engine), and `unbilledRevenue` adds the rest exactly once.
    */
   const billedAllTime = round2(allTimeAgg._sum.totalAmount).toNumber();
-  const totalRevenueAllTime = round2(dec(billedAllTime).plus(dec(siteTotals.unbilledRevenue))).toNumber();
+  const totalRevenueAllTime = round2(dec(billedAllTime).plus(dec(siteTotals.unbilledRevenue)).plus(rentalAllTime)).toNumber();
   /** Of that total, what has not been collected — the figure Site Analysis
    * calls Pending, over the whole business. */
   const pendingAmount = round2(dec(totalRevenueAllTime).minus(dec(amountReceived))).toNumber();
@@ -510,7 +514,6 @@ export async function getDashboardSummary(businessId: string, range?: DashboardR
       serviceIntervalHrs: excavator.serviceIntervalHrs,
       businessDefaultIntervalHrs: business.defaultServiceIntervalHrs,
       lastServiceHourMeter: lastService?.hourMeterAtService,
-      lastServiceNextDueHour: lastService?.nextServiceDueHour,
       dueSoonThresholdHrs: business.maintenanceAlertThresholdHrs,
     });
 
@@ -546,7 +549,7 @@ export async function getDashboardSummary(businessId: string, range?: DashboardR
     /** The two parts of it, so a screen that wants only invoiced money (or
      * only the unbilled part) does not have to re-derive either. */
     billedRevenueAllTime: billedAllTime,
-    unbilledRevenueAllTime: siteTotals.unbilledRevenue,
+    unbilledRevenueAllTime: round2(dec(siteTotals.unbilledRevenue).plus(rentalAllTime)).toNumber(),
     pendingAmount,
     totalBillsCount: allTimeAgg._count,
     upcomingServices: excavatorsWithStatus.filter((e) => e.serviceStatus.dueSoon).length,
@@ -581,13 +584,13 @@ export async function getDashboardSummary(businessId: string, range?: DashboardR
     if (serviceStatus.overdue) {
       alerts.push({
         level: "danger",
-        message: `${machineLabel(excavator.name, excavator.machineNumber)} service is overdue by ${Math.abs(serviceStatus.dueInHours)} hrs`,
+        message: `${machineLabel(excavator.name, excavator.machineNumber)} basic service is overdue by ${Math.abs(serviceStatus.dueInHours)} hrs`,
         href,
       });
     } else if (serviceStatus.dueSoon) {
       alerts.push({
         level: "warning",
-        message: `${machineLabel(excavator.name, excavator.machineNumber)} service due in ${serviceStatus.dueInHours} hrs`,
+        message: `${machineLabel(excavator.name, excavator.machineNumber)} basic service due in ${serviceStatus.dueInHours} hrs`,
         href,
       });
     }
@@ -930,7 +933,8 @@ export async function getProfitOverview(businessId: string, range?: DashboardRan
     ]);
 
   // ---- revenue ----
-  const workRevenue = round2(work.revenue);
+  const rental = hireTotal(await hiresFor(businessId), start, end);
+  const workRevenue = round2(dec(work.revenue).plus(rental));
   const otherBillLines = round2(sum([unlinkedItems._sum.amount, directBills._sum.subtotal]));
   const c = billCharges._sum;
   const charges = round2(
@@ -994,6 +998,7 @@ export async function getProfitOverview(businessId: string, range?: DashboardRan
       to: end.toISOString().slice(0, 10),
       revenue: {
         work: workRevenue.toNumber(),
+        rental,
         workBilled: round2(work.billedRevenue).toNumber(),
         workUnbilled: round2(work.unbilledRevenue).toNumber(),
         workHours: work.hours,

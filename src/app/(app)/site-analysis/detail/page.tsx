@@ -180,6 +180,7 @@ export default function SiteDetailPage() {
               </p>
             </div>
             <ShareSiteReportButton
+              key={JSON.stringify([from, to, data, layout?.businessName])}
               siteName={site.name}
               businessName={layout?.businessName ?? ""}
               customerMobile={site.customerMobile}

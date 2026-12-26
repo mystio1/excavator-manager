@@ -128,6 +128,7 @@ export function GenerateDirectBillForm({
   }, [bucketHours, bucketRate, breakerHours, breakerRate, transportCharges, billType, gstPercentage, dieselLiters, dieselPricePerLiter]);
 
   const today = todayLocal();
+  const missingRate = (bucketHours > 0 && bucketRate <= 0) || (breakerHours > 0 && breakerRate <= 0);
   const nothingBillable = totals.taxable <= 0;
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -505,7 +506,7 @@ export function GenerateDirectBillForm({
       <SubmitBar
         mode="create"
         pending={pending}
-        blocker={nothingBillable ? "Enter bucket hours, breaker hours or transport" : null}
+        blocker={missingRate ? "Enter a rate for every tool with hours" : nothingBillable ? "Enter bucket hours, breaker hours or transport" : null}
         error={error}
         total={totals.total}
         idleLabel="Generate Bill"
@@ -523,7 +524,7 @@ export function GenerateDirectBillForm({
         customerId={customerId}
         bankAccountId={preview?.bankAccountId ?? ""}
         pending={pending}
-        blocker={nothingBillable ? "Enter bucket hours, breaker hours or transport" : null}
+        blocker={missingRate ? "Enter a rate for every tool with hours" : nothingBillable ? "Enter bucket hours, breaker hours or transport" : null}
         onGenerate={() => {
           setPreview(null);
           formRef.current?.requestSubmit();

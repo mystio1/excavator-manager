@@ -18,9 +18,9 @@ export function sitesForCustomer<T extends SiteOption>(sites: T[], customerId: s
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
-/** The site's saved rate for a tool ("Bucket" / "Breaker"; anything else counts as Bucket). */
+/** The site's saved rate for a tool ("Bucket" / "Breaker"; other tools need an explicit rate). */
 export function siteRateFor(site: SiteOption | undefined, attachment: string | null | undefined): number | null {
-  if (!site) return null;
+  if (!site || !/bucket|breaker|brekar/i.test(attachment ?? "")) return null;
   const rate = /breaker|brekar/i.test(attachment ?? "") ? site.breakerRate : site.bucketRate;
   return rate != null && Number(rate) > 0 ? Number(rate) : null;
 }

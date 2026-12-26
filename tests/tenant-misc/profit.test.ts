@@ -78,7 +78,7 @@ describe("business profit", () => {
     const purchase = await createExpense(t.businessId, t.actor, {
       excavatorId: machine("pc200").excavatorId,
       date: "2026-09-05",
-      type: "DIESEL",
+      type: "DIESEL" as never, // no longer selectable, but older rows still have it
       amount: 5000,
     });
     await createExpense(t.businessId, t.actor, { excavatorId: machine("jcb").excavatorId, date: "2026-09-07", type: "REPAIR", amount: 1200 });
@@ -122,7 +122,7 @@ describe("business profit", () => {
     const foreign = await createExpense(other.businessId, other.actor, {
       excavatorId: machine("jcb").excavatorId,
       date: "2026-09-10",
-      type: "DIESEL",
+      type: "DIESEL" as never, // no longer selectable, but older rows still have it
       amount: 1,
     });
     expect("error" in foreign && foreign.code).toBe("NOT_FOUND");

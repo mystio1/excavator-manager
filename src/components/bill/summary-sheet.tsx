@@ -158,4 +158,3 @@ function Line({ label, value }: { label: string; value: number }) {
     </tr>
   );
 }
-

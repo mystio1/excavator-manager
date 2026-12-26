@@ -88,6 +88,16 @@ export function BillPreview({ bill }: { bill: BillPreviewData }) {
 
   const isDirect = bill.isDirect === true;
   // Hours x rate rounded to paise, exactly as the server stored the subtotal.
+  const standard = !(bill.template === "DAILY_SUMMARY" && bill.summaryRows?.length);
+  const sites = [...new Set(bill.items.map(i => i.siteName))];
+  const machine = (i: { excavatorName?: string | null; machineNumber?: string | null }) =>
+    [i.excavatorName, i.machineNumber].filter(Boolean).join(" / ");
+  const machines = [...new Set(isDirect ? [machine(bill)] : bill.items.map(machine))];
+  const period = (from: Date, to: Date) => {
+    const start = formatDate(from).padStart(11, "0");
+    const end = formatDate(to).padStart(11, "0");
+    return start === end ? start : start + " - " + end;
+  };
   const bucketAmount = lineAmountRupees(bill.bucketHours ?? 0, bill.bucketRate ?? 0);
   const breakerAmount = lineAmountRupees(bill.breakerHours ?? 0, bill.breakerRate ?? 0);
 
@@ -140,6 +150,7 @@ export function BillPreview({ bill }: { bill: BillPreviewData }) {
               {bill.showCustomerPhone !== false && (
                 <InfoRow label="Phone:" value={bill.customerMobile || "—"} />
               )}
+              {standard && sites.length > 0 && <InfoRow label="Site:" value={sites.join(", ")} />}
               {isGst && <InfoRow label="GST No.:" value={bill.buyerGstin || "—"} />}
             </tbody>
           </table>
@@ -147,6 +158,7 @@ export function BillPreview({ bill }: { bill: BillPreviewData }) {
             <tbody>
               <InfoRow label="Bill No.:" value={bill.billNumber} bold accent={accent} />
               <InfoRow label="Date:" value={formatDate(bill.billDate)} />
+              {standard && <InfoRow label="Machine:" value={machines.join(", ")} />}
             </tbody>
           </table>
         </div>
@@ -162,8 +174,8 @@ export function BillPreview({ bill }: { bill: BillPreviewData }) {
           <table className="w-full min-w-[480px] border-collapse text-[12px]">
             <thead>
               <tr style={{ backgroundColor: accent }}>
-                <th className={cell + " text-left text-white"}>Machine</th>
-                <th className={cell + " text-left text-white"}>Site / Period</th>
+                <th className={cell + " w-[16%] text-center font-normal text-white"}>DATE</th>
+                <th className={cell + " w-[43%] text-left font-normal text-white"}>Tool (Bucket / Breaker / Other)</th>
                 <th className={cell + " text-right text-white"}>Hours</th>
                 <th className={cell + " text-right text-white"}>Rate</th>
                 <th className={cell + " text-right text-white"}>Amount</th>
@@ -172,26 +184,10 @@ export function BillPreview({ bill }: { bill: BillPreviewData }) {
             <tbody>
               {isDirect ? (
                 <>
-                  <tr style={{ backgroundColor: "#fff" }}>
-                    <td className={cell} colSpan={2}>
-                      <span className="font-semibold">Hiring Of {bill.excavatorName}</span>
-                      {bill.machineNumber && (
-                        <span className="block text-[10px] text-slate-500">{bill.machineNumber}</span>
-                      )}
-                    </td>
-                    <td className={cell} colSpan={3}>
-                      {bill.fromDate && bill.toDate && (
-                        <span className="block text-right text-[10px] text-slate-500">
-                          {formatDate(bill.fromDate)} – {formatDate(bill.toDate)}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
                   {(bill.bucketHours ?? 0) > 0 && (
                     <tr style={{ backgroundColor: "#F8FAFC" }}>
-                      <td className={cell} colSpan={2}>
-                        Bucket Hours
-                      </td>
+                      <td className={cell + " text-center"}>{bill.fromDate && bill.toDate && period(bill.fromDate, bill.toDate)}</td>
+                      <td className={cell + " text-center"}>Bucket</td>
                       <td className={cell + " text-right tabular-nums"}>{bill.bucketHours}</td>
                       <td className={cell + " text-right tabular-nums"}>{formatCurrency(bill.bucketRate ?? 0)}</td>
                       <td className={cell + " text-right font-semibold tabular-nums"}>
@@ -201,9 +197,8 @@ export function BillPreview({ bill }: { bill: BillPreviewData }) {
                   )}
                   {(bill.breakerHours ?? 0) > 0 && (
                     <tr style={{ backgroundColor: "#fff" }}>
-                      <td className={cell} colSpan={2}>
-                        Breaker Hours
-                      </td>
+                      <td className={cell + " text-center"}>{bill.fromDate && bill.toDate && period(bill.fromDate, bill.toDate)}</td>
+                      <td className={cell + " text-center"}>Breaker</td>
                       <td className={cell + " text-right tabular-nums"}>{bill.breakerHours}</td>
                       <td className={cell + " text-right tabular-nums"}>{formatCurrency(bill.breakerRate ?? 0)}</td>
                       <td className={cell + " text-right font-semibold tabular-nums"}>
@@ -215,20 +210,11 @@ export function BillPreview({ bill }: { bill: BillPreviewData }) {
               ) : (
                 bill.items.map((item, i) => (
                   <tr key={i} style={{ backgroundColor: i % 2 === 0 ? "#fff" : "#F8FAFC" }}>
-                    <td className={cell}>
-                      {item.excavatorName}
-                      {item.machineNumber && (
-                        <span className="block text-[10px] text-slate-500">{item.machineNumber}</span>
-                      )}
-                      {item.attachment && (
-                        <span className="block text-[10px] font-semibold text-slate-500">{item.attachment}</span>
-                      )}
-                    </td>
-                    <td className={cell}>
-                      {item.siteName}
-                      <span className="block text-[10px] text-slate-500">
-                        {formatDate(item.fromDate)} – {formatDate(item.toDate)}
-                      </span>
+                    <td className={cell + " text-center"}>{period(item.fromDate, item.toDate)}</td>
+                    <td className={cell + " text-center"}>
+                      {item.attachment || "Other"}
+                      {sites.length > 1 && <span className="block text-[10px]">{item.siteName}</span>}
+                      {machines.length > 1 && <span className="block text-[10px]">{machine(item)}</span>}
                     </td>
                     <td className={cell + " text-right tabular-nums"}>{item.hours}</td>
                     <td className={cell + " text-right tabular-nums"}>{formatCurrency(item.ratePerHour)}</td>
@@ -317,7 +303,7 @@ export function BillPreview({ bill }: { bill: BillPreviewData }) {
         {/* Amount in words */}
         <div className="mb-4 rounded border border-dashed border-slate-300 bg-slate-50 p-2 text-[12px] text-slate-600">
           <strong>Amount in Words:</strong>{" "}
-          <span className="capitalize italic">{amountInWords(bill.totalAmount)}</span>
+          <span className="capitalize italic">{standard ? <strong>{amountInWords(bill.totalAmount).replace(" Rupees Only", " Only")}</strong> : amountInWords(bill.totalAmount)}</span>
         </div>
 
         {/* Bank details + signature — kept together */}

@@ -8,17 +8,17 @@ database was read, and no CI result was consulted. A number here says a control 
 
 | Control | Measure | Value |
 |---|---|---|
-| Authentication guard on every API route | route/method pairs guarded vs total (the rest are the justified public list) | 93/107 (87%) |
-| Idempotent creates | mutating authenticated routes using an Idempotency-Key | 5/63 (8%) |
-| Optimistic concurrency | mutating authenticated routes accepting `expectedVersion` | 20/63 (32%) |
-| Cross-tenant negative tests | id-addressed handler cases in the isolation matrix | 45 |
+| Authentication guard on every API route | route/method pairs guarded vs total (the rest are the justified public list) | 121/135 (90%) |
+| Idempotent creates | mutating authenticated routes using an Idempotency-Key | 8/76 (11%) |
+| Optimistic concurrency | mutating authenticated routes accepting `expectedVersion` | 24/76 (32%) |
+| Cross-tenant negative tests | id-addressed handler cases in the isolation matrix | 59 |
 | Cross-tenant feed checks | list/search/dashboard feeds asserted to leak nothing | 14 |
-| Audit trail coverage | `recordAudit` call sites / distinct audit actions | 62 / 52 |
+| Audit trail coverage | `recordAudit` call sites / distinct audit actions | 81 / 63 |
 | Data integrity rules | SQL checks run by `npm run audit:integrity` (data rules + database controls; plus the generic orphan scan) | 27 + 1 |
-| Test files / of which DB-backed | static count | 77 / 55 |
-| Test cases | lexical count of it()/test() | 890 |
+| Test files / of which DB-backed | static count | 100 / 69 |
+| Test cases | lexical count of it()/test() | 1073 |
 | CI | workflows / steps in the main CI workflow | 4 / 17 |
-| Schema | models / migrations | 26 / 12 |
+| Schema | models / migrations | 31 / 19 |
 | Documentation | markdown docs / decision records | 11 / 7 |
 
 Reading the percentages: idempotency keys are applied deliberately to the routes that CREATE money records

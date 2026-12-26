@@ -27,7 +27,7 @@ type Data = {
 
 const KEY = "/api/expenses";
 
-/** Money spent on machines — diesel bought, repairs, parts, tyres. Counted in the dashboard profit. */
+/** Money spent on machines — transport, repairs, parts, tyres. Counted in the dashboard profit. */
 export default function ExpensesPage() {
   const { data } = useSWR<Data>(KEY, swrFetcher);
   if (!data) return <Loading />;
@@ -43,7 +43,7 @@ export default function ExpensesPage() {
           <EmptyState
             icon={Wallet}
             title="No expenses recorded yet"
-            description="Record diesel you buy, repairs, parts and tyres. They are subtracted in the dashboard's Business Profit."
+            description="Record transport, repairs, parts and tyres. They are subtracted in the dashboard's Business Profit."
           />
         ) : (
           <Card>
@@ -135,7 +135,7 @@ function AddExpenseCard({ excavators }: { excavators: Data["excavators"] }) {
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="exp-type">Type</Label>
-            <NativeSelect id="exp-type" name="type" required defaultValue="DIESEL" className="h-11">
+            <NativeSelect id="exp-type" name="type" required defaultValue="OTHER" className="h-11">
               {EXPENSE_TYPES.map((t) => (
                 <option key={t} value={t}>
                   {EXPENSE_TYPE_LABEL[t]}
@@ -153,7 +153,7 @@ function AddExpenseCard({ excavators }: { excavators: Data["excavators"] }) {
           </div>
           <div className="flex flex-col gap-2 sm:col-span-2">
             <Label htmlFor="exp-notes">Notes (Optional)</Label>
-            <Input id="exp-notes" name="notes" placeholder="e.g. 200 L from Shree Petroleum" className="h-11" />
+            <Input id="exp-notes" name="notes" placeholder="e.g. Transport to new site" className="h-11" />
           </div>
           {error && <p role="alert" className="text-sm font-medium text-destructive sm:col-span-2">{error}</p>}
           {saved && !error && <p role="status" className="text-sm font-medium text-working sm:col-span-2">Saved.</p>}

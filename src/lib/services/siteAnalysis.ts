@@ -1,3 +1,4 @@
+import { hiresFor, hireTotal } from "./monthly";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { ApiHttpError } from "@/lib/api-error";
@@ -142,18 +143,18 @@ function entriesCte(scope: Scope): Prisma.Sql {
              bi.amount AS "biAmount",
              ${BILL_PAID_FRACTION_SQL} AS "paidFrac",
              -- unbilled valuation: hours x the rate in force on the work date (OTHER is unpriced)
-             (e.hours * COALESCE(
+             (CASE WHEN mh.id IS NOT NULL THEN 0 ELSE e.hours * COALESCE(
                 CASE e.wtype
                   WHEN 'BUCKET' THEN (CASE WHEN r.id IS NULL THEN st."bucketRate" ELSE r."bucketRate" END)
                   WHEN 'BREAKER' THEN (CASE WHEN r.id IS NULL THEN st."breakerRate" ELSE r."breakerRate" END)
-                  ELSE 0 END, 0)) AS uv,
+                  ELSE 0 END, 0) END) AS uv,
              (CASE e.wtype
                 WHEN 'BUCKET' THEN (CASE WHEN r.id IS NULL THEN st."bucketRate" ELSE r."bucketRate" END)
                 WHEN 'BREAKER' THEN (CASE WHEN r.id IS NULL THEN st."breakerRate" ELSE r."breakerRate" END)
                 END) AS rate,
              -- unbilled Bucket / Breaker work at a site with no rate for that type yet: valued at 0
              -- until the site's rate is entered (Machine Performance asks for it)
-             (bi.id IS NULL AND e.hours > 0 AND (CASE e.wtype
+             (mh.id IS NULL AND bi.id IS NULL AND e.hours > 0 AND (CASE e.wtype
                 WHEN 'BUCKET' THEN (CASE WHEN r.id IS NULL THEN st."bucketRate" ELSE r."bucketRate" END) IS NULL
                 WHEN 'BREAKER' THEN (CASE WHEN r.id IS NULL THEN st."breakerRate" ELSE r."breakerRate" END) IS NULL
                 ELSE FALSE END)) AS "rateMissing"
@@ -161,6 +162,8 @@ function entriesCte(scope: Scope): Prisma.Sql {
       JOIN "Site" st ON st.id = e."siteId"
       JOIN "Excavator" exc ON exc.id = e."excavatorId"
       JOIN "Operator" op ON op.id = e."operatorId"
+      LEFT JOIN "MonthlyHire" mh ON mh."excavatorId" = e."excavatorId" AND mh."businessId" = ${b}
+        AND e.date::date BETWEEN mh.start AND COALESCE(mh."end", 'infinity'::date)
       LEFT JOIN "BillItem" bi ON bi."workSessionId" = e."sessionId"
       LEFT JOIN "Bill" bl ON bl.id = bi."billId" AND bl."businessId" = ${b}
       LEFT JOIN LATERAL (
@@ -324,7 +327,11 @@ function shiftPeriod(d: Date, period: EarningsPeriod, n: number): Date {
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
 export type EarningsBucket = { key: string; start: string; end: string };
-export type MachineEarningsPoint = { key: string; revenue: number; hours: number; unpricedHours: number };
+export type FuelSummary = {
+  litres: number; hours: number; daily: number; exact: number | null;
+  litresPerHour: number | null; hoursPerLitre: number | null;
+};
+export type MachineEarningsPoint = { fuel: FuelSummary; key: string; revenue: number; hours: number; unpricedHours: number };
 
 /** `today` is the viewer's local yyyy-MM-dd (the server's clock is UTC). */
 export async function getMachineEarnings(businessId: string, period: EarningsPeriod, today: string) {
@@ -343,7 +350,7 @@ export async function getMachineEarnings(businessId: string, period: EarningsPer
   // date_trunc's unit is a whitelisted literal, never user text.
   const unit = Prisma.raw(`'${period}'`);
 
-  const [machines, workRows, directBills, missingRows, unlinkedItems] = await Promise.all([
+  const [machines, workRows, directBills, missingRows, unlinkedItems, hires, fuelRows] = await Promise.all([
     db.excavator.findMany({
       where: { businessId, isArchived: false },
       select: { id: true, name: true, machineNumber: true, status: true },
@@ -361,21 +368,34 @@ export async function getMachineEarnings(businessId: string, period: EarningsPer
       where: { businessId, isDirect: true, excavatorId: { not: null }, billDate: { gte: from, lt: until } },
       select: { excavatorId: true, totalAmount: true, billDate: true },
     }),
-    db.$queryRaw<AggRow[]>(Prisma.sql`
-      ${entriesCte({ businessId })}
-      SELECT "siteId",
-             bool_or(wtype = 'BUCKET') AS bucket, bool_or(wtype = 'BREAKER') AS breaker,
-             COALESCE(sum(hours), 0)::float8 AS hours
-      FROM val WHERE "rateMissing" AND date >= ${from}::timestamp AND date < ${until}::timestamp
-      GROUP BY "siteId"`),
+    getMissingRateSites(businessId, { from, until }),
     // Summary-bill rows are not tied to logged work, so the entry engine never sees them:
     // count them for their machine on the bill date.
     db.billItem.findMany({
       where: { workSessionId: null, bill: { businessId, isDirect: false, billDate: { gte: from, lt: until } } },
       select: { excavatorId: true, amount: true, hours: true, bill: { select: { billDate: true } } },
     }),
+    hiresFor(businessId),
+    db.$queryRaw<AggRow[]>(Prisma.sql`
+      ${entriesCte({ businessId })},
+      readings AS (
+        SELECT *, lag(closing) OVER (PARTITION BY "excavatorId" ORDER BY date, "enteredAt", "entryId") AS opening
+        FROM base WHERE date < ${until}::timestamp
+      )
+      SELECT "excavatorId", to_char(date_trunc(${unit}, date), 'YYYY-MM-DD') AS bucket,
+        sum(hours)::float8 AS hours, sum(diesel)::float8 AS litres, count(DISTINCT date::date)::int AS days,
+        (array_agg(opening ORDER BY date, "enteredAt", "entryId"))[1] AS opening,
+        (array_agg(closing ORDER BY date DESC, "enteredAt" DESC, "entryId" DESC))[1] AS closing
+      FROM readings WHERE date >= ${from}::timestamp GROUP BY 1, 2`),
   ]);
 
+  const fuel = new Map(fuelRows.map(r => [r.excavatorId + "|" + r.bucket, r]));
+  const byMachine = new Map<string, typeof hires>();
+  for (const hire of hires) {
+    const list = byMachine.get(hire.excavatorId) ?? [];
+    list.push(hire);
+    byMachine.set(hire.excavatorId, list);
+  }
   const points = new Map<string, { revenue: ReturnType<typeof dec>; hours: number; unpricedHours: number }>();
   const pointFor = (excavatorId: string, key: string) => {
     const id = `${excavatorId}|${key}`;
@@ -403,14 +423,6 @@ export async function getMachineEarnings(businessId: string, period: EarningsPer
     p.revenue = p.revenue.plus(dec(b.totalAmount.toString()));
   }
 
-  const siteNames = missingRows.length
-    ? await db.site.findMany({
-        where: { businessId, id: { in: missingRows.map((r) => r.siteId as string) } },
-        select: { id: true, name: true },
-      })
-    : [];
-  const nameOf = new Map(siteNames.map((s) => [s.id, s.name]));
-
   return {
     period,
     buckets,
@@ -420,21 +432,15 @@ export async function getMachineEarnings(businessId: string, period: EarningsPer
         const p = points.get(`${m.id}|${b.key}`);
         return {
           key: b.key,
-          revenue: p ? money(p.revenue.toString()) : 0,
+          revenue: money((p?.revenue ?? dec(0)).plus(hireTotal(byMachine.get(m.id) ?? [], new Date(b.start), new Date(b.end))).toString()),
+          fuel: fuelSummary(fuel.get(m.id + "|" + b.key)),
           hours: p ? num(p.hours) : 0,
           unpricedHours: p ? num(p.unpricedHours) : 0,
         };
       }),
     })),
     /** Sites with unbilled Bucket / Breaker work in the window but no rate for that type. */
-    missingRateSites: missingRows
-      .map((r) => ({
-        id: r.siteId as string,
-        name: nameOf.get(r.siteId as string) ?? "Unknown site",
-        missing: [r.bucket ? "Bucket" : null, r.breaker ? "Breaker" : null].filter((x): x is string => x != null),
-        hours: num(r.hours),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+    missingRateSites: missingRows,
   };
 }
 
@@ -1298,4 +1304,41 @@ export async function listDieselEntries(
 /** For routes: a missing site / machine is a 404 (also covers another tenant's ids). */
 export function notFound(what: string): never {
   throw new ApiHttpError("NOT_FOUND", `${what} not found`);
+}
+
+export function fuelSummary(row?: Record<string, unknown>): FuelSummary {
+  const hours = Number(row?.hours ?? 0);
+  const litres = Number(row?.litres ?? 0);
+  const days = Number(row?.days ?? 0);
+  const burned = row?.opening != null && row.closing != null
+    ? Number(row.opening) + litres - Number(row.closing) : null;
+  return {
+    hours: num(hours), litres: num(litres), daily: days ? num(litres / days) : 0,
+    exact: burned != null && burned >= 0 && hours > 0 ? num(burned / hours) : null,
+    ...simpleDieselAverage(hours, litres),
+  };
+}
+
+// Home keeps unresolved rates visible across date filters. Machine Performance
+// restricts the same calculation to the periods shown on its timeline.
+export async function getMissingRateSites(businessId: string, range?: { from: Date; until: Date }) {
+  const window = range
+    ? Prisma.sql`AND v.date >= ${range.from}::timestamp AND v.date < ${range.until}::timestamp`
+    : Prisma.empty;
+  const missingRows = await db.$queryRaw<AggRow[]>(Prisma.sql`
+      ${entriesCte({ businessId })}
+      SELECT v."siteId", site.name,
+             bool_or(wtype = 'BUCKET') AS bucket, bool_or(wtype = 'BREAKER') AS breaker,
+             COALESCE(sum(hours), 0)::float8 AS hours
+      FROM val v JOIN "Site" site ON site.id = v."siteId" AND site."businessId" = ${businessId}
+      WHERE v."rateMissing" ${window}
+      GROUP BY v."siteId", site.name`);
+  return missingRows
+      .map((r) => ({
+        id: r.siteId as string,
+        name: r.name as string,
+        missing: [r.bucket ? "Bucket" : null, r.breaker ? "Breaker" : null].filter((x): x is string => x != null),
+        hours: num(r.hours),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
 }

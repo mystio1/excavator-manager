@@ -1,13 +1,13 @@
 import { z } from "zod";
 
-export const EXPENSE_TYPES = ["DIESEL", "REPAIR", "SERVICE", "PARTS", "TYRES", "TRANSPORT", "OTHER"] as const;
-export const EXPENSE_TYPE_LABEL: Record<(typeof EXPENSE_TYPES)[number], string> = {
+export const EXPENSE_TYPES = ["REPAIR", "SERVICE", "PARTS", "TYRES", "TRANSPORT", "OTHER"] as const;
+export const EXPENSE_TYPE_LABEL: Record<(typeof EXPENSE_TYPES)[number] | "DIESEL", string> = {
   DIESEL: "Diesel",
   REPAIR: "Repair",
   SERVICE: "Service",
   PARTS: "Parts",
-  TYRES: "Tyres / Tracks",
-  TRANSPORT: "Transport",
+  TYRES: "Track / Tyres",
+  TRANSPORT: "Transport / Shifting",
   OTHER: "Other",
 };
 
