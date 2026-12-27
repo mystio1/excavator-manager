@@ -3,8 +3,6 @@
 import { useState } from "react";
 import { useSWRConfig } from "swr";
 import { Clock } from "lucide-react";
-import { apiFetch } from "@/lib/api-client";
-import { useApiForm } from "@/lib/use-api-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +11,7 @@ import { AttachmentPicker } from "@/components/attachment-picker";
 import { WorkTotalHours, workTotalHours } from "@/components/work-total-hours";
 import { cn } from "@/lib/utils";
 import { ot, otMsg, type OperatorLang } from "@/lib/i18n/operator";
+import { useOperatorForm } from "./offline-provider";
 import {
   Dialog,
   DialogContent,
@@ -49,9 +48,8 @@ export function SubmitReadingDialog({
   const totalHours = workTotalHours({ mode, ...readings });
   const onReading = (field: keyof typeof BLANK) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setTyped((prev) => ({ ...prev, [field]: e.target.value }));
-  const { error, pending, run } = useApiForm(async (body: Record<string, unknown>) => {
-    await apiFetch("/api/operator/daily-log", { method: "POST", body: JSON.stringify(body) });
-  });
+  const { error, pending, run } = useOperatorForm("reading");
+  const [problem, setProblem] = useState<string | null>(null);
   const t = (key: string) => ot(lang, key);
 
   /** Saves straight away. Diesel left in the tank is asked for once, on the
@@ -63,6 +61,15 @@ export function SubmitReadingDialog({
       setToolError(t("tool.required"));
       return;
     }
+    // Checked here too: without a network the server can't say so until much later.
+    const taken = job.dailyLogs.some((l) => l.status !== "REJECTED" && new Date(l.date).toISOString().slice(0, 10) === date);
+    const refusal = taken
+      ? "A reading for this date is already submitted"
+      : totalHours == null
+        ? "Working hours must be greater than 0 — check the times or readings"
+        : null;
+    setProblem(refusal);
+    if (refusal) return;
     const diesel = fd.get("dieselLiters");
     const remaining = fd.get("remainingDieselLiters");
     const ok = await run({
@@ -77,11 +84,9 @@ export function SubmitReadingDialog({
       remainingDieselLiters: remaining || undefined,
       notes: fd.get("notes") || undefined,
       attachment: fd.get("attachment"),
+      hours: totalHours ?? undefined,
     });
-    if (ok) {
-      await mutate("/api/operator/home");
-      setOpen(false);
-    }
+    if (ok) setOpen(false);
   }
 
   function handleOpen(v: boolean) {
@@ -90,6 +95,7 @@ export function SubmitReadingDialog({
       setDate(todayLocal());
       setTypedStart(null);
       setToolError(null);
+      setProblem(null);
       void mutate("/api/operator/home");
     }
     setOpen(v);
@@ -276,7 +282,7 @@ export function SubmitReadingDialog({
             <Textarea id="notes" name="notes" placeholder={t("startWork.notePlaceholder")} className="min-h-20" />
           </div>
 
-          {error && <p role="alert" className="text-sm font-medium text-destructive">{otMsg(lang, error)}</p>}
+          {(problem ?? error) && <p role="alert" className="text-sm font-medium text-destructive">{otMsg(lang, (problem ?? error)!)}</p>}
 
           <DialogFooter className="-mx-0 -mb-0 rounded-none border-0 bg-transparent p-0 sm:justify-stretch">
             <Button type="submit" size="lg" className="h-12 w-full text-base" disabled={pending}>

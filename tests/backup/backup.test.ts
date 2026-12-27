@@ -5,6 +5,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { BACKUP_MODELS, type BackupFile } from "@/lib/services/backup";
 import { addPayment, createSummaryBill } from "@/lib/services/bills";
+import { purgeExpired } from "@/lib/services/purgeExpired";
 import { runChecks } from "../../scripts/lib/integrity-checks.mjs";
 import { cleanupTenant, createCompletedSession, createTenant, type TestTenant } from "../helpers/tenant";
 import { actAs } from "../bills/session-mock";
@@ -228,5 +229,32 @@ describe("restore", () => {
     const count = await db.customer.count({ where: { businessId: b.businessId } });
     expect((await restore(a, JSON.stringify(f))).status).toBe(200);
     expect(await db.customer.count({ where: { businessId: b.businessId } })).toBe(count);
+  });
+});
+
+// Here because this file has a business with a row in every table.
+describe("permanent deletion after 15 days", () => {
+  it("removes every record of a business that uses everything, and nothing of another one", async () => {
+    const { businessId, businessCode } = a;
+    const others = await db.auditLog.count({ where: { businessId: b.businessId } });
+    try {
+      await db.business.update({ where: { id: businessId }, data: { frozen: true, frozenBeforeDeletion: false, purgeAfter: new Date(Date.now() - 1000) } });
+      await purgeExpired(businessId);
+      const left = await db.$queryRaw<{ table_name: string }[]>`
+        SELECT table_name::text FROM information_schema.columns WHERE table_schema = current_schema() AND column_name = 'businessId'`;
+      expect(left.length).toBeGreaterThan(20);
+      for (const { table_name } of left) {
+        const [{ n }] = await db.$queryRawUnsafe<{ n: number }[]>(
+          `SELECT count(*)::int AS n FROM "${table_name}" WHERE "businessId" = $1`, businessId,
+        );
+        expect(n, table_name).toBe(0);
+      }
+      expect(await db.business.findUnique({ where: { id: businessId } })).toBeNull();
+      expect(await db.purgeNotice.count({ where: { code: businessCode } })).toBe(1);
+      expect(await db.customer.count({ where: { businessId: b.businessId } })).toBeGreaterThan(0);
+      expect(await db.auditLog.count({ where: { businessId: b.businessId } })).toBe(others);
+    } finally {
+      await db.purgeNotice.deleteMany({ where: { code: businessCode } });
+    }
   });
 });

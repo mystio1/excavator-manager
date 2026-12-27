@@ -3,8 +3,6 @@
 import { useState } from "react";
 import { useSWRConfig } from "swr";
 import { Play } from "lucide-react";
-import { apiFetch } from "@/lib/api-client";
-import { useApiForm } from "@/lib/use-api-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +11,7 @@ import { StartReadingInput } from "@/components/start-reading";
 import { AttachmentPicker } from "@/components/attachment-picker";
 import { todayLocal } from "@/lib/utils/dates";
 import { ot, otMsg, type OperatorLang } from "@/lib/i18n/operator";
+import { useOperatorForm } from "./offline-provider";
 import {
   Dialog,
   DialogContent,
@@ -23,10 +22,12 @@ import {
 } from "@/components/ui/dialog";
 
 export function StartWorkDialog({
+  excavatorId,
   currentHourMeter,
   currentSiteName,
   lang,
 }: {
+  excavatorId: string;
   currentHourMeter: number;
   currentSiteName: string | null;
   lang: OperatorLang;
@@ -35,9 +36,7 @@ export function StartWorkDialog({
   const [open, setOpen] = useState(false);
   const [toolError, setToolError] = useState<string | null>(null);
   const today = todayLocal();
-  const { error, pending, run } = useApiForm(async (body: Record<string, unknown>) => {
-    await apiFetch("/api/operator/work/start", { method: "POST", body: JSON.stringify(body) });
-  });
+  const { error, pending, run } = useOperatorForm("start");
   const t = (key: string) => ot(lang, key);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -49,6 +48,7 @@ export function StartWorkDialog({
       return;
     }
     const ok = await run({
+      excavatorId,
       startHourMeter: fd.get("startHourMeter"),
       startDate: fd.get("startDate"),
       attachment: fd.get("attachment"),
@@ -57,10 +57,7 @@ export function StartWorkDialog({
       dieselDate: fd.get("dieselDate") || undefined,
       notes: fd.get("notes") || undefined,
     });
-    if (ok) {
-      await mutate("/api/operator/home");
-      setOpen(false);
-    }
+    if (ok) setOpen(false);
   }
 
   return (

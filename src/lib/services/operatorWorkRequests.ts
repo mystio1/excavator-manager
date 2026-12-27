@@ -4,7 +4,7 @@ import { recordAudit, type AuditActor } from "@/lib/audit";
 import { withTx, type Tx } from "@/lib/tx";
 import { calcHoursFromMeter } from "@/lib/utils/hours";
 import { TOOL_REQUIRED_MESSAGE } from "@/lib/attachments";
-import { hasNewerWork, lockOwnedExcavator, mustFollow, nextJobReading } from "@/lib/services/workSessions";
+import { hasNewerWork, lockOwnedExcavator, MOVED_MACHINE_MESSAGE, mustFollow, nextJobReading } from "@/lib/services/workSessions";
 import type {
   ApproveWorkRequestInput,
   EditOperatorWorkRequestInput,
@@ -70,7 +70,8 @@ export async function startOperatorWork(
   opts?: { tx?: Tx },
 ) {
   return withTx(opts?.tx, async (tx) => {
-    const paired = await tx.excavator.findFirst({ where: { businessId, currentOperatorId: operatorId }, select: { id: true } });
+    const paired = await tx.excavator.findFirst({ where: { businessId, currentOperatorId: operatorId, id: input.excavatorId }, select: { id: true } });
+    if (!paired && input.excavatorId) return fail("FORBIDDEN", MOVED_MACHINE_MESSAGE);
     // Locked before it is read, so the last reading can't move while this start is checked against it.
     if (paired) await lockOwnedExcavator(tx, businessId, paired.id);
     const excavator = paired && await tx.excavator.findFirst({

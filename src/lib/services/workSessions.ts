@@ -505,9 +505,9 @@ export async function addDailyLog(businessId: string, actor: AuditActor, input: 
  * approves it (see approveDailyLog): maintenance/billing must never see an
  * unapproved reading. The signature is stable: callers pass only the
  * operator's id, the audit actor is derived here. */
-export async function submitDailyLog(operatorId: string, input: DailyLogInput) {
+export async function submitDailyLog(operatorId: string, input: DailyLogInput, opts?: { tx?: Tx }) {
   const actor: AuditActor = { type: "OPERATOR", id: operatorId, name: `operator:${operatorId}` };
-  return withTx(undefined, async (tx) => {
+  return withTx(opts?.tx, async (tx) => {
     // The operator's own business is the tenant for every query below.
     const operator = await tx.operator.findUnique({ where: { id: operatorId }, select: { businessId: true } });
     if (!operator) return fail("NOT_FOUND", "No active job found for your assigned machine");
@@ -567,6 +567,9 @@ export async function submitDailyLog(operatorId: string, input: DailyLogInput) {
   });
 }
 
+/** For an entry made while the operator was on a machine they have since been moved off. */
+export const MOVED_MACHINE_MESSAGE = "You are not on this machine any more. Tell your admin about this work.";
+
 /** Operator "Diesel only" entry: diesel was taken but there is no work to
  * report. It becomes a PENDING DIESEL_ONLY reading (0 hours, start = end = the
  * machine's previous ending reading) on the machine's ACTIVE job, or else on
@@ -586,10 +589,10 @@ export async function submitDieselOnly(operatorId: string, input: DieselOnlyInpu
     const { businessId } = operator;
 
     const assigned = await tx.excavator.findFirst({
-      where: { businessId, currentOperatorId: operatorId },
+      where: { businessId, currentOperatorId: operatorId, id: input.excavatorId },
       select: { id: true },
     });
-    if (!assigned) return fail("FORBIDDEN", "You are not assigned to a machine.");
+    if (!assigned) return fail("FORBIDDEN", input.excavatorId ? MOVED_MACHINE_MESSAGE : "You are not assigned to a machine.");
     // Serializes with job start/stop on this machine so "the active job" can't change underneath us.
     await lockOwnedExcavator(tx, businessId, assigned.id);
     const excavator = await tx.excavator.findFirst({

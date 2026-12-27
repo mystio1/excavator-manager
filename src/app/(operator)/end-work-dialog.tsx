@@ -1,10 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useSWRConfig } from "swr";
+import { useRef, useState } from "react";
 import { Square } from "lucide-react";
-import { apiFetch } from "@/lib/api-client";
-import { useApiForm } from "@/lib/use-api-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +10,7 @@ import { AttachmentPicker } from "@/components/attachment-picker";
 import { HoursWorkedPreview } from "@/components/hours-worked-preview";
 import { todayLocal } from "@/lib/utils/dates";
 import { ot, otMsg, type OperatorLang } from "@/lib/i18n/operator";
+import { useOperatorForm } from "./offline-provider";
 import {
   Dialog,
   DialogContent,
@@ -53,16 +51,14 @@ export function EndWorkDialog({
   resubmitting?: boolean;
   lang: OperatorLang;
 }) {
-  const { mutate } = useSWRConfig();
   const [open, setOpen] = useState(false);
   const [toolError, setToolError] = useState<string | null>(null);
   const [endReading, setEndReading] = useState(String(currentHourMeter));
+  const endInput = useRef<HTMLInputElement>(null);
   const today = todayLocal();
   const startDateValue = new Date(startDate).toISOString().slice(0, 10);
   const endDateValue = endDate ? new Date(endDate).toISOString().slice(0, 10) : startDateValue;
-  const { error, pending, run } = useApiForm(async (body: Record<string, unknown>) => {
-    await apiFetch("/api/operator/work/end", { method: "POST", body: JSON.stringify(body) });
-  });
+  const { error, pending, run } = useOperatorForm("end");
   const t = (key: string) => ot(lang, key);
   const toolLabels: Record<string, string> = { Bucket: t("tool.bucket"), Breaker: t("tool.breaker"), Chaining: t("tool.chaining") };
   const toolLocked = !!attachment && !resubmitting;
@@ -76,6 +72,11 @@ export function EndWorkDialog({
       setToolError(t("tool.required"));
       return;
     }
+    // Checked here too: without a network the server can't say so until much later.
+    if (!(Number(endReading) > startHourMeter)) {
+      endInput.current?.focus();
+      return;
+    }
     const ok = await run({
       requestId,
       endHourMeter: fd.get("endHourMeter"),
@@ -85,10 +86,7 @@ export function EndWorkDialog({
       dieselDate: fd.get("dieselDate") || undefined,
       notes: fd.get("notes") ?? "",
     });
-    if (ok) {
-      await mutate("/api/operator/home");
-      setOpen(false);
-    }
+    if (ok) setOpen(false);
   }
 
   return (
@@ -122,6 +120,7 @@ export function EndWorkDialog({
             </Label>
             <Input
               key={currentHourMeter}
+              ref={endInput}
               id={`endHourMeter-${requestId}`}
               name="endHourMeter"
               type="number"

@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api-client";
+import { isOffline, parseSnapshot, readSnapshot } from "@/lib/operator-outbox";
 import { ExcavatorLogo } from "@/components/excavator-logo";
 import { SUPPORT_EMAIL } from "@/lib/support-contact";
 
@@ -18,6 +19,7 @@ export default function OperatorAuthLayout({ children }: { children: React.React
     apiFetch("/api/operator/layout")
       .then(() => router.replace("/operator"))
       .catch((err) => {
+        if (isOffline(err) && parseSnapshot(readSnapshot())) router.replace("/operator");
         if (!(err instanceof ApiError && err.status === 401)) {
           console.error("Session check failed:", err);
         }

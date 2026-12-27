@@ -31,7 +31,12 @@ const dieselFields = {
   notes: z.string().trim().optional(),
 };
 
+/** The machine the operator had on screen. Work entered without a network arrives later, and by then
+ * the admin may have moved them to another machine. Older apps do not send it. */
+export const onMachineField = z.string().optional();
+
 export const startOperatorWorkSchema = z.object({
+  excavatorId: onMachineField,
   startHourMeter: z.coerce.number().min(0, "Enter a valid reading"),
   /** The day the work was actually done (may be in the past, never the future). */
   startDate: workDateField("Enter the work date").refine(notFuture.check, notFuture.message),

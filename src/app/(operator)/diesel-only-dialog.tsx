@@ -1,16 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useSWRConfig } from "swr";
 import { Fuel } from "lucide-react";
-import { apiFetch } from "@/lib/api-client";
-import { useApiForm } from "@/lib/use-api-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { todayLocal } from "@/lib/utils/dates";
 import { ot, otMsg, type OperatorLang } from "@/lib/i18n/operator";
+import { useOperatorForm } from "./offline-provider";
 import {
   Dialog,
   DialogContent,
@@ -23,13 +21,10 @@ import {
 /** "Diesel only": diesel was taken but there is no work to report. Only the
  * litres and the date are required, a note is optional, and the tool and the
  * hour meter are not asked for (the server uses the previous ending reading). */
-export function DieselOnlyDialog({ lang }: { lang: OperatorLang }) {
-  const { mutate } = useSWRConfig();
+export function DieselOnlyDialog({ excavatorId, lang }: { excavatorId: string; lang: OperatorLang }) {
   const [open, setOpen] = useState(false);
   const today = todayLocal();
-  const { error, pending, run } = useApiForm(async (body: Record<string, unknown>) => {
-    await apiFetch("/api/operator/diesel", { method: "POST", body: JSON.stringify(body) });
-  });
+  const { error, pending, run } = useOperatorForm("diesel");
   const t = (key: string) => ot(lang, key);
 
   /** Saves on the first press: the litres left in the tank are asked for once,
@@ -37,15 +32,13 @@ export function DieselOnlyDialog({ lang }: { lang: OperatorLang }) {
   async function submit(fd: FormData) {
     const remaining = fd.get("remainingDieselLiters");
     const ok = await run({
+      excavatorId,
       dieselLiters: fd.get("dieselLiters"),
       remainingDieselLiters: remaining || undefined,
       date: fd.get("date"),
       notes: fd.get("notes") || undefined,
     });
-    if (ok) {
-      await mutate("/api/operator/home");
-      setOpen(false);
-    }
+    if (ok) setOpen(false);
   }
 
   function handleOpen(v: boolean) {

@@ -87,15 +87,15 @@ fails if this file is stale. Do not edit by hand.
 | `/api/health/ready` | GET | public — Readiness probe, reports ok/failed only, no secrets. | - |  |  |  |  |
 | `/api/health` | GET | public — Liveness probe, no data, no database. | - |  |  |  |  |
 | `/api/layout` | GET | business owner | session.businessId |  |  |  |  |
-| `/api/operator/daily-log` | POST | operator | session.businessId |  |  |  |  |
+| `/api/operator/daily-log` | POST | operator | session.businessId |  | yes |  |  |
 | `/api/operator/diesel` | POST | operator | session.businessId |  | yes |  |  |
 | `/api/operator/home` | GET | operator | session.businessId |  |  |  |  |
 | `/api/operator/language` | POST | operator | session.businessId |  |  |  |  |
 | `/api/operator/layout` | GET | operator | session.businessId |  |  |  |  |
 | `/api/operator/monthly-reading` | POST | operator | session.businessId |  |  |  |  |
 | `/api/operator/work/edit` | POST | operator | session.businessId |  |  |  |  |
-| `/api/operator/work/end` | POST | operator | session.businessId |  |  |  |  |
-| `/api/operator/work/start` | POST | operator | session.businessId |  |  |  |  |
+| `/api/operator/work/end` | POST | operator | session.businessId |  | yes |  |  |
+| `/api/operator/work/start` | POST | operator | session.businessId |  | yes |  |  |
 | `/api/operators/[id]/approve-join` | POST | business owner | session.businessId |  |  |  |  |
 | `/api/operators/[id]/decline-join` | POST | business owner | session.businessId |  |  |  |  |
 | `/api/operators/[id]/leaves/[leaveId]` | DELETE | business owner | session.businessId |  |  |  |  |

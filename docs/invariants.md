@@ -106,6 +106,9 @@ verified from a data snapshot, so `audit:integrity` does not check them.
 | A cancelled bill never changes again and releases its work records; a bill with payments cannot be cancelled | `bills.ts` (`cancelBill`) | `tests/bills/complete-billing.test.ts` |
 | Work the customer signed is locked until the signature is removed, and the signature cannot be removed while an issued bill rests on it | `lockOwnedSession` in `workSessions.ts`, `workSlips.ts` | `tests/bills/complete-billing.test.ts` |
 | Changing a theme never changes a bill's number, items, tax or total; Settings changes never reach an issued bill | `setBillBranding`, `updateBillBranding` | `tests/bills/complete-billing.test.ts` |
+| Three wrong passwords lock the support console for one hour, for everyone, even when guesses arrive together | `support-lock.ts` | `tests/auth/support-lock.test.ts` |
+| A deleted business can be restored for 15 days; after that every one of its records is removed, and no one else's | `support.ts` (`changeRecovery`), `purgeExpired.ts` | `tests/fleet/interval-recovery.test.ts`, `tests/backup/backup.test.ts` |
+| Work an operator entered without a network is recorded once, in order, and is never dropped without the operator removing it | `operator-outbox.ts`, `idempotency.ts` | `tests/unit/operator-outbox.test.ts`, `tests/operator-money/offline-entries-route.test.ts` |
 | Premium looks are refused by the server on the free plan (403 `PREMIUM_REQUIRED`); only support can change `Business.plan` | `bill-themes.ts` (`premiumFeatures`), `support.ts` | `tests/bills/complete-billing.test.ts` |
 | Reordering machines and freezing/unfreezing a business are serialized per business, so two simultaneous requests cannot interleave into a mixed order or audit a stale "before" state | `lockBusiness` in `src/lib/tx.ts` | `tests/bills/concurrency-more.test.ts` |
 

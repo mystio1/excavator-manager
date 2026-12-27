@@ -11,6 +11,26 @@ export const OPERATOR_LANG_STORAGE_KEY = "operator-auth-lang";
 type Dict = Record<string, string>;
 
 const en: Dict = {
+  "offline.waiting": "Waiting for network",
+  "offline.notSent": "Not sent",
+  "offline.saved": "Work saved on this phone",
+  "offline.waitingHelp": "Waiting for network to send. It is sent by itself when this app is open and the network is back.",
+  "offline.sending": "Sending...",
+  "offline.sendNow": "Send now",
+  "offline.sentApproval": "Work sent for approval",
+  "offline.sent": "Work sent to your admin",
+  "offline.close": "Close",
+  "offline.lastSaved": "No network. You can still add work. This is the last saved information.",
+  "offline.refused": "This work was not accepted",
+  "offline.retry": "Try again",
+  "offline.remove": "Remove",
+  "offline.removeConfirm": "Remove this entry? It will not be sent to your admin.",
+  "offline.endSaved": "Work ended. Saved on this phone",
+  "offline.savedAt": "Saved",
+  "offline.reading": "Reading",
+  "offline.needNetwork": "No network. Open the app once with network, then you can use it without.",
+  "offline.logoutConfirm": "Some work is not sent yet. It stays on this phone and is sent when you log in here again. Log out?",
+  "offline.logoutFailed": "No network. You can log out when the network is back.",
   "monthly.title": "Month-End Hour Meter",
   "monthly.ask": "The month from {from} to {to} is complete. Enter the hour meter reading.",
   "monthly.previous": "Previous reading",
@@ -154,6 +174,26 @@ const en: Dict = {
 };
 
 const hi: Dict = {
+  "offline.waiting": "नेटवर्क का इंतज़ार",
+  "offline.notSent": "भेजा नहीं गया",
+  "offline.saved": "काम इस फ़ोन में सेव हो गया है",
+  "offline.waitingHelp": "भेजने के लिए नेटवर्क का इंतज़ार है। नेटवर्क आने पर ऐप खुला हो तो यह अपने आप चला जाएगा।",
+  "offline.sending": "भेजा जा रहा है...",
+  "offline.sendNow": "अभी भेजें",
+  "offline.sentApproval": "काम मंज़ूरी के लिए भेज दिया गया",
+  "offline.sent": "काम एडमिन को भेज दिया गया",
+  "offline.close": "बंद करें",
+  "offline.lastSaved": "नेटवर्क नहीं है। आप फिर भी काम डाल सकते हैं। यह पिछली सेव की हुई जानकारी है।",
+  "offline.refused": "यह काम स्वीकार नहीं हुआ",
+  "offline.retry": "फिर कोशिश करें",
+  "offline.remove": "हटाएं",
+  "offline.removeConfirm": "यह एंट्री हटाएं? यह एडमिन को नहीं भेजी जाएगी।",
+  "offline.endSaved": "काम खत्म। इस फ़ोन में सेव है",
+  "offline.savedAt": "सेव किया",
+  "offline.reading": "रीडिंग",
+  "offline.needNetwork": "नेटवर्क नहीं है। एक बार नेटवर्क के साथ ऐप खोलें, फिर बिना नेटवर्क के भी चला सकते हैं।",
+  "offline.logoutConfirm": "कुछ काम अभी भेजा नहीं गया है। वह इसी फ़ोन में रहेगा और यहाँ दोबारा लॉग इन करने पर भेजा जाएगा। लॉग आउट करें?",
+  "offline.logoutFailed": "नेटवर्क नहीं है। नेटवर्क आने पर लॉग आउट करें।",
   "monthly.title": "महीने के अंत की मीटर रीडिंग",
   "monthly.ask": "{from} से {to} तक का महीना पूरा हो गया है। आवर मीटर की रीडिंग डालें।",
   "monthly.previous": "पिछली रीडिंग",
@@ -297,6 +337,26 @@ const hi: Dict = {
 };
 
 const mr: Dict = {
+  "offline.waiting": "नेटवर्कची वाट पाहत आहे",
+  "offline.notSent": "पाठवले नाही",
+  "offline.saved": "काम या फोनमध्ये सेव्ह झाले आहे",
+  "offline.waitingHelp": "पाठवण्यासाठी नेटवर्कची वाट पाहत आहे. नेटवर्क आल्यावर ॲप उघडे असेल तर ते आपोआप पाठवले जाईल.",
+  "offline.sending": "पाठवत आहे...",
+  "offline.sendNow": "आता पाठवा",
+  "offline.sentApproval": "काम मंजुरीसाठी पाठवले",
+  "offline.sent": "काम ऍडमिनला पाठवले",
+  "offline.close": "बंद करा",
+  "offline.lastSaved": "नेटवर्क नाही. तरीही तुम्ही काम टाकू शकता. ही आधी सेव्ह केलेली माहिती आहे.",
+  "offline.refused": "हे काम स्वीकारले गेले नाही",
+  "offline.retry": "पुन्हा प्रयत्न करा",
+  "offline.remove": "काढून टाका",
+  "offline.removeConfirm": "ही नोंद काढून टाकायची? ती ऍडमिनला पाठवली जाणार नाही.",
+  "offline.endSaved": "काम संपले. या फोनमध्ये सेव्ह आहे",
+  "offline.savedAt": "सेव्ह केले",
+  "offline.reading": "रीडिंग",
+  "offline.needNetwork": "नेटवर्क नाही. एकदा नेटवर्कसह ॲप उघडा, मग नेटवर्कशिवायही वापरता येईल.",
+  "offline.logoutConfirm": "काही काम अजून पाठवलेले नाही. ते याच फोनमध्ये राहील आणि इथे पुन्हा लॉग इन केल्यावर पाठवले जाईल. लॉग आउट करायचे?",
+  "offline.logoutFailed": "नेटवर्क नाही. नेटवर्क आल्यावर लॉग आउट करा.",
   "monthly.title": "महिनाअखेरची मीटर रीडिंग",
   "monthly.ask": "{from} ते {to} हा महिना पूर्ण झाला आहे. आवर मीटरची रीडिंग टाका.",
   "monthly.previous": "मागील रीडिंग",
@@ -461,6 +521,9 @@ export function ot(lang: OperatorLang, key: string, vars?: Record<string, string
 // layer stays untouched. Falls back to the original English text for any
 // message not yet in this list.
 const hiMessages: Dict = {
+  "No internet connection. Check your network and try again.": "इंटरनेट नहीं है। नेटवर्क जांचें और फिर कोशिश करें।",
+  "You are not on this machine any more. Tell your admin about this work.": "अब आप इस मशीन पर नहीं हैं। इस काम के बारे में अपने एडमिन को बताएं।",
+  "This phone could not save the work. Free up some space and try again.": "यह फ़ोन काम सेव नहीं कर पाया। थोड़ी जगह खाली करके फिर कोशिश करें।",
   "This month's reading is already entered.": "इस महीने की रीडिंग पहले ही डाली जा चुकी है।",
   "The reading cannot be less than the previous reading.": "रीडिंग पिछली रीडिंग से कम नहीं हो सकती।",
   "That is more hours than the month has. Check the reading.": "यह महीने के कुल घंटों से ज़्यादा है। रीडिंग जांचें।",
@@ -510,6 +573,9 @@ const hiMessages: Dict = {
 };
 
 const mrMessages: Dict = {
+  "No internet connection. Check your network and try again.": "इंटरनेट नाही. नेटवर्क तपासा आणि पुन्हा प्रयत्न करा.",
+  "You are not on this machine any more. Tell your admin about this work.": "तुम्ही आता या मशीनवर नाही. या कामाबद्दल तुमच्या ऍडमिनला सांगा.",
+  "This phone could not save the work. Free up some space and try again.": "हा फोन काम सेव्ह करू शकला नाही. थोडी जागा मोकळी करून पुन्हा प्रयत्न करा.",
   "This month's reading is already entered.": "या महिन्याची रीडिंग आधीच टाकली आहे.",
   "The reading cannot be less than the previous reading.": "रीडिंग मागील रीडिंगपेक्षा कमी असू शकत नाही.",
   "That is more hours than the month has. Check the reading.": "हे महिन्याच्या एकूण तासांपेक्षा जास्त आहे. रीडिंग तपासा.",
