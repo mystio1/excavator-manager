@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { AppVersionFooter } from "@/components/app-version-footer";
+import { SupportContact } from "@/components/support-contact";
 import { BusinessProfileForm } from "./business-profile-form";
 import { BillLetterheadForm } from "./bill-letterhead-form";
 import { BankAccountsSection } from "./bank-accounts-section";
@@ -71,6 +72,12 @@ export default function SettingsPage() {
         <BillLetterheadForm business={business} />
         <BankAccountsSection accounts={bankAccounts} />
         <PaymentQrForm business={business} />
+        <Card>
+          <CardContent className="flex flex-col gap-4">
+            <h2 className="text-base font-semibold">Help &amp; Support</h2>
+            <SupportContact />
+          </CardContent>
+        </Card>
         <AppVersionFooter />
       </div>
     </div>

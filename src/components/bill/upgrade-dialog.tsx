@@ -1,5 +1,6 @@
 "use client";
 
+import { SUPPORT_EMAIL, supportMailto } from "@/lib/support-contact";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -9,9 +10,9 @@ export function UpgradeDialog({ open, onOpenChange }: { open: boolean; onOpenCha
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>TrackMarg Premium</DialogTitle>
+          <DialogTitle>Please upgrade your plan</DialogTitle>
         </DialogHeader>
-        <p>Premium adds:</p>
+        <p>This is a Premium feature. Premium adds:</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>10 more bill themes</li>
           <li>Any colour you like</li>
@@ -19,7 +20,11 @@ export function UpgradeDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           <li>Bills without the TrackMarg line</li>
         </ul>
         <p className="text-muted-foreground">
-          Online payment is not available yet. Please contact TrackMarg support to turn Premium on. GST details, customer
+          Online payment is not available yet. To turn Premium on, write to{" "}
+          <a href={supportMailto("Upgrade to Premium")} className="font-semibold text-primary-text underline underline-offset-4">
+            {SUPPORT_EMAIL}
+          </a>{" "}
+          (24/7). GST details, customer
           signatures and PDF download are always free.
         </p>
         <Button type="button" size="lg" className="h-12 text-base" onClick={() => onOpenChange(false)}>

@@ -63,7 +63,7 @@ function Chooser({ billId, version, bill, onDone }: { billId: string; version: n
         {error && <FormAlert>{error}</FormAlert>}
         {locked.length > 0 ? (
           <>
-            <p className="text-sm">You are trying Premium: {locked.join(", ")}.</p>
+            <p className="text-sm">Please upgrade your plan to use {locked.join(", ")}.</p>
             <Button type="button" size="lg" className="h-12 text-base" disabled={!data} onClick={() => setUpgrade(true)}>
               Upgrade to use it
             </Button>

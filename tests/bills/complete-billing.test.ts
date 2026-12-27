@@ -316,7 +316,9 @@ describe("themes and the plan", () => {
       await billBrandingPATCH(req("PATCH", "/x", { body: { branding, allFuture: true } }), ctx({ id: made.id })),
     ]) {
       expect(res.status).toBe(403);
-      expect((await body<{ code: string }>(res)).code).toBe("PREMIUM_REQUIRED");
+      const refused = await body<{ code: string; error: string }>(res);
+      expect(refused.code).toBe("PREMIUM_REQUIRED");
+      expect(refused.error).toMatch(/^Please upgrade your plan to use /);
     }
     expect((await db.business.findUniqueOrThrow({ where: { id: t.businessId } })).billBranding).toEqual(before.billBranding);
   });

@@ -269,7 +269,7 @@ function Editor({ data }: { data: Data }) {
             {error && <FormAlert>{error}</FormAlert>}
             <p role="status" className="text-sm text-muted-foreground">
               {premiumMark
-                ? `You are trying Premium: ${locked.join(", ")}.`
+                ? `Please upgrade your plan to use ${locked.join(", ")}.`
                 : dirty
                   ? "You have unsaved changes."
                   : done

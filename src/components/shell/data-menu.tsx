@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { Capacitor } from "@capacitor/core";
-import { CloudUpload, History, Loader2, Settings } from "lucide-react";
+import { CloudUpload, Headset, History, Loader2, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -119,6 +119,10 @@ export function DataMenu({ settingsLink = false }: { settingsLink?: boolean }) {
               Settings
             </DropdownMenuItem>
           )}
+          <DropdownMenuItem className={item} render={<Link href="/help" />}>
+            <Headset className="size-5 text-info" />
+            Help &amp; Support
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <RestoreDialog open={restoreOpen} onOpenChange={setRestoreOpen} />

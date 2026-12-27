@@ -1286,7 +1286,7 @@ export async function cancelBill(
 /** null, or why this plan may not save this look. */
 export function premiumProblem(branding: BillBranding, plan: unknown): ServiceFailure | null {
   const used = planOf(plan) === "premium" ? [] : premiumFeatures(branding);
-  return used.length ? fail("PREMIUM_REQUIRED", `Premium is needed for ${used.join(", ")}.`) : null;
+  return used.length ? fail("PREMIUM_REQUIRED", `Please upgrade your plan to use ${used.join(", ")}.`) : null;
 }
 
 /** "Change theme" on a bill: only how it looks. The logo, signature and tagline are taken from

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { LogOut, Snowflake } from "lucide-react";
 import { ApiError, swrFetcher } from "@/lib/api-client";
 import { useLogout } from "@/lib/use-logout";
+import { SUPPORT_EMAIL, supportMailto } from "@/lib/support-contact";
 import { ExcavatorLogo } from "@/components/excavator-logo";
 import { Button } from "@/components/ui/button";
 import { ThemeToggleButton } from "@/components/theme-toggle-button";
@@ -59,6 +60,9 @@ export default function OperatorLayout({ children }: { children: React.ReactNode
         <p className="max-w-sm text-sm text-muted-foreground">
           This account has been frozen by our support team. Your data is safe — contact support for recovery.
         </p>
+        <a href={supportMailto("My account is frozen")} className="font-semibold text-primary-text underline underline-offset-4">
+          {SUPPORT_EMAIL}
+        </a>
         <Button onClick={logout} disabled={pending} variant="secondary">
           {pending ? "Logging out..." : "Log Out"}
         </Button>
