@@ -134,6 +134,25 @@ describe("tax on a bill", () => {
     expect(billTotalRows(toBillPreviewData(d)).filter((r) => /GST \(/.test(r.label))).toHaveLength(4);
   });
 
+  it("the same rate picked as GST and as IGST is one tax once the states decide which it is", async () => {
+    await Promise.all([
+      db.business.update({ where: { id: t.businessId }, data: { state: "Maharashtra" } }),
+      db.customer.update({ where: { id: t.customerId }, data: { state: "Maharashtra" } }),
+    ]);
+    try {
+      const items = [line({ ratePerHour: 333.35, taxId: taxOf(t, "gst-18") }), line({ ratePerHour: 333.35, taxId: taxOf(t, "igst-18") })];
+      const d = await detail(ok(await thousand(undefined, { items })).bill.id);
+      // 666.70 x 18% = 120.01 (taxed apart it would be 60.00 twice)
+      expect(figures(d)).toEqual([60.01, 60, null, 786.71]);
+      expect(d.taxLines).toHaveLength(1);
+    } finally {
+      await Promise.all([
+        db.business.update({ where: { id: t.businessId }, data: { state: null } }),
+        db.customer.update({ where: { id: t.customerId }, data: { state: null } }),
+      ]);
+    }
+  });
+
   it("editing or turning off a tax changes no saved bill; it leaves new bills but can stay on the old one", async () => {
     const mine = ok(await createTax(t.businessId, t.actor, { kind: "IGST", name: "IGST special", rate: 10 })).tax;
     const { bill } = ok(await thousand(mine.id));

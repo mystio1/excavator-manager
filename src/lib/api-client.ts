@@ -105,7 +105,9 @@ export async function apiFetch<T>(path: string, init?: ApiFetchInit): Promise<T>
     // A non-JSON body (an HTML error page from a proxy or host, a plain-text
     // error some route forgot to NextResponse.json(), etc.) shouldn't
     // surface as a raw, confusing SyntaxError — fall back to the response
-    // text itself (or a generic message) as the error.
+    // text itself (or a generic message) as the error. A web page (the host's
+    // own page while the server restarts) is never shown as its code.
+    if (!res.ok && /^\s*</.test(text)) throw new ApiError("The server is not answering right now. Please try again in a minute.", res.status);
     throw new ApiError(!res.ok && text ? text.slice(0, 200) : `Request failed (${res.status})`, res.status);
   }
   if (!res.ok) {

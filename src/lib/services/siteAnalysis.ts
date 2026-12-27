@@ -15,11 +15,14 @@ import { BILL_PAID_FRACTION_SQL, getCustomerBillTotals, type BillTotals } from "
  * WORK ENTRIES (single source of truth, built in SQL by `entriesCte`)
  *   - every APPROVED DailyWorkLog (PENDING / REJECTED never count). A DIESEL_ONLY log counts its
  *     diesel and 0 hours.
- *   - every WorkSession that has NO daily logs at all (operator job flow) = ONE entry dated
- *     session.startDate with hours = totalHours, attachment = session.attachment, diesel =
- *     session.dieselLiters. (A running job with 0 hours and no diesel is skipped.)
- *     Sessions WITH logs are counted only through their logs, so session-level diesel (which is
- *     rolled up from the logs) is never added twice.
+ *   - every WorkSession with NO work reading (operator job flow, or a job stopped on the meter whose
+ *     only entries are diesel-only or rejected: it is billed on its totalHours) = ONE entry dated
+ *     session.startDate with hours = totalHours, attachment = session.attachment. (A running job with
+ *     0 hours and no diesel is skipped.) Sessions WITH work readings count their hours only through
+ *     those, once approved.
+ *   - diesel entered on the job itself (Stop Work, or an edit of the job): session.dieselLiters less
+ *     what its approved logs already carry, so the litres rolled up from the logs are never added
+ *     twice. On a job with work readings it is an entry of 0 hours on the diesel date.
  *
  * WORK TYPE: attachment containing "bucket" -> BUCKET, "breaker"/"brekar" -> BREAKER (the
  * AttachmentPicker values are Bucket / Breaker / Chaining); anything else (Chaining, empty) ->
@@ -95,6 +98,19 @@ export function parseRange(from?: string, to?: string) {
 const money = (v: unknown) => round2(dec(v as string | number | null)).toNumber();
 const num = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
 
+/** `own.diesel`: litres entered on the job itself (alias `s`), not on one of its approved logs. */
+const OWN_DIESEL = Prisma.sql`
+      CROSS JOIN LATERAL (
+        SELECT GREATEST(round(COALESCE(s."dieselLiters", 0)::numeric, 2) - COALESCE((
+          SELECT round(sum(dl."dieselLiters")::numeric, 2) FROM "DailyWorkLog" dl
+          WHERE s."dieselLiters" > 0 AND dl."workSessionId" = s.id AND dl.status = 'APPROVED'), 0), 0) AS diesel
+      ) own`;
+/** The job's hours come from its readings (approved, or still waiting), not from its own totalHours. */
+const HAS_READINGS = Prisma.sql`EXISTS (
+          SELECT 1 FROM "DailyWorkLog" dl WHERE dl."workSessionId" = s.id AND dl.status IN ('APPROVED', 'PENDING') AND dl.kind = 'WORK')`;
+/** The day diesel entered on a job with readings belongs to. */
+const DIESEL_DAY = Prisma.sql`COALESCE(s."dieselDate", s."endDate", s."startDate")`;
+
 /** Everything up to and including `val`: one row per work entry with its type and valuation. */
 export function entriesCte(scope: Scope): Prisma.Sql {
   const b = scope.businessId;
@@ -118,13 +134,26 @@ export function entriesCte(scope: Scope): Prisma.Sql {
       UNION ALL
       SELECT s.id, 'SESSION'::text, s.id, s."siteId", s."excavatorId", s."operatorId",
              s."customerId", NULL, s."startDate", s."startHourMeter", s."endHourMeter",
-             round(s."totalHours"::numeric, 2), s.attachment,
-             round(COALESCE(s."dieselLiters", 0)::numeric, 2), s."remainingDieselLiters", s."createdAt", s.notes
+             round(s."totalHours"::numeric, 2), s.attachment, own.diesel,
+             -- a tank reading copied up from a log stays with that log
+             (CASE WHEN own.diesel > 0 OR COALESCE(s."dieselLiters", 0) = 0 THEN s."remainingDieselLiters" END),
+             s."createdAt", s.notes
       FROM "WorkSession" s
       JOIN "Site" st ON st.id = s."siteId"
+      ${OWN_DIESEL}
       WHERE s."businessId" = ${b} AND st."businessId" = ${b}
-        AND NOT EXISTS (SELECT 1 FROM "DailyWorkLog" dl WHERE dl."workSessionId" = s.id)
-        AND NOT (s.status = 'ACTIVE' AND s."totalHours" = 0 AND COALESCE(s."dieselLiters", 0) = 0)
+        AND NOT ${HAS_READINGS}
+        AND NOT (s.status = 'ACTIVE' AND s."totalHours" = 0 AND own.diesel = 0)
+        ${siteCond} ${machineCond}
+      UNION ALL
+      SELECT s.id, 'SESSION'::text, s.id, s."siteId", s."excavatorId", s."operatorId",
+             s."customerId", NULL, ${DIESEL_DAY}, NULL, NULL,
+             0, s.attachment, own.diesel, s."remainingDieselLiters", s."updatedAt", s.notes
+      FROM "WorkSession" s
+      JOIN "Site" st ON st.id = s."siteId"
+      ${OWN_DIESEL}
+      WHERE s."businessId" = ${b} AND st."businessId" = ${b}
+        AND s."dieselLiters" > 0 AND own.diesel > 0 AND ${HAS_READINGS}
         ${siteCond} ${machineCond}
     ),
     ent AS (
@@ -1177,11 +1206,13 @@ async function closingBalances(businessId: string, siteId: string, excavatorId?:
       WHERE s."businessId" = ${businessId} AND s."siteId" = ${siteId} AND l.status = 'APPROVED'
         AND l."remainingDieselLiters" IS NOT NULL ${machineCond}
       UNION ALL
-      SELECT s."startDate", s."excavatorId", s.id, s."createdAt", s."remainingDieselLiters"
+      SELECT (CASE WHEN ${HAS_READINGS} THEN ${DIESEL_DAY} ELSE s."startDate" END), s."excavatorId", s.id,
+             (CASE WHEN ${HAS_READINGS} THEN s."updatedAt" ELSE s."createdAt" END), s."remainingDieselLiters"
       FROM "WorkSession" s
+      ${OWN_DIESEL}
       WHERE s."businessId" = ${businessId} AND s."siteId" = ${siteId}
         AND s."remainingDieselLiters" IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM "DailyWorkLog" dl WHERE dl."workSessionId" = s.id)
+        AND (own.diesel > 0 OR (COALESCE(s."dieselLiters", 0) = 0 AND NOT ${HAS_READINGS}))
         ${machineCond}
     )
     SELECT to_char(date::date, 'YYYY-MM-DD') AS day, "excavatorId",

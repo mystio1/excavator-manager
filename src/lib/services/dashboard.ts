@@ -5,7 +5,7 @@ import { LIVE_BILL } from "@/lib/services/billLifecycle";
 import { billTotalsByCustomer } from "@/lib/services/financials";
 import { getDieselLitresByMachine, getSiteTotals, getWorkTotals } from "@/lib/services/siteAnalysis";
 import { computeServiceStatus, latestBasic } from "@/lib/services/serviceStatus";
-import { getSalaryBreakdownForMonth, getTotalSalaryDue } from "@/lib/services/salary";
+import { getSalaryCostsForMonth, getTotalSalaryDue } from "@/lib/services/salary";
 import { currentMonthRange } from "@/lib/utils/dates";
 
 const TREND_MONTHS = 6;
@@ -227,13 +227,17 @@ export async function getAlerts(businessId: string) {
   return alerts;
 }
 
+/** The readings a job's hours come from (as in Site Analysis). A job without any is counted on its own totalHours. */
+export const JOB_READINGS = { status: { in: ["APPROVED", "PENDING"] }, kind: "WORK" };
+
 type DayHours = { at: Date; hours: number; excavatorId: string; attachment: string | null };
 
 /**
  * Hours worked inside the range, one entry per day. The Hours card, its Detail and the hours chart
  * all add up these same entries, so they always agree.
  *
- * Daily logs count on their own date. A job recorded straight off the hour meter has no daily log
+ * Approved daily logs count on their own date (an operator's reading counts once it is approved,
+ * like everywhere else). A job recorded straight off the hour meter has no work reading
  * and so no per-day figures: its hours are spread evenly over the days it ran, and only the days
  * inside the range count.
  */
@@ -241,13 +245,13 @@ async function getDayHours(businessId: string, range: DashboardRange): Promise<D
   const { from, to } = range;
   const [logs, jobs] = await Promise.all([
     db.dailyWorkLog.findMany({
-      where: { workSession: { businessId }, date: { gte: from, lte: to } },
+      where: { status: "APPROVED", workSession: { businessId }, date: { gte: from, lte: to } },
       select: { date: true, hoursWorked: true, attachment: true, workSession: { select: { excavatorId: true, attachment: true } } },
     }),
     db.workSession.findMany({
       where: {
         businessId,
-        dailyLogs: { none: {} },
+        dailyLogs: { none: JOB_READINGS },
         totalHours: { gt: 0 },
         startDate: { lte: to },
         OR: [{ startDate: { gte: from } }, { endDate: { gte: from } }],
@@ -352,7 +356,7 @@ export async function getMonthlyHoursTrend(businessId: string, range?: Dashboard
 
   const [logs, sessionsWithoutLogs] = await Promise.all([
     db.dailyWorkLog.findMany({
-      where: { workSession: { businessId }, date: { gte: rangeStart } },
+      where: { status: "APPROVED", workSession: { businessId }, date: { gte: rangeStart } },
       select: { date: true, hoursWorked: true },
     }),
     // A job billed straight off the start/end hour meter never gets a daily
@@ -362,7 +366,7 @@ export async function getMonthlyHoursTrend(businessId: string, range?: Dashboard
     db.workSession.findMany({
       where: {
         businessId,
-        dailyLogs: { none: {} },
+        dailyLogs: { none: JOB_READINGS },
         totalHours: { gt: 0 },
         startDate: { lt: rangeEnd },
       },
@@ -1129,7 +1133,7 @@ export async function getProfitOverview(businessId: string, range?: DashboardRan
 
 /** A month's operator salary cost: base + bonus for every operator (the accrued cost of payroll). */
 async function salaryCostForMonth(businessId: string, year: number, month: number) {
-  const breakdown = await getSalaryBreakdownForMonth(businessId, year, month);
+  const breakdown = await getSalaryCostsForMonth(businessId, year, month);
   // dec() accepts the salary service's amounts whether it hands back numbers or Decimals.
   return sum(breakdown.map((op) => dec(op.baseSalary).plus(dec(op.bonus))));
 }
@@ -1137,12 +1141,13 @@ async function salaryCostForMonth(businessId: string, year: number, month: numbe
 /**
  * Salary cost of a date range: each calendar month it touches contributes its monthly cost in
  * proportion to the days of that month inside the range (a whole month counts in full, 1-15 Nov
- * counts 15/30 of November). Days after today are left out — no salary has been earned for them.
+ * counts 15/30 of November). Days after today are left out — no salary has been earned for them —
+ * and so are the days before an operator joined.
  */
 export async function salaryCostForRange(businessId: string, range: DashboardRange, now = new Date()) {
   const end = Math.min(range.to.getTime(), Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
   if (end < range.from.getTime()) return dec(0);
-  const parts: Promise<ReturnType<typeof dec>>[] = [];
+  const parts: Promise<ReturnType<typeof dec>[]>[] = [];
   let y = range.from.getUTCFullYear();
   let m = range.from.getUTCMonth();
   // At most 60 months: the API refuses longer ranges, this is a backstop.
@@ -1151,13 +1156,15 @@ export async function salaryCostForRange(businessId: string, range: DashboardRan
     if (monthStart > end) break;
     const monthEnd = Date.UTC(y, m + 1, 1) - 1;
     const daysInMonth = Math.round((monthEnd + 1 - monthStart) / DAY);
-    const overlap = Math.round((Math.min(end, monthEnd) + 1 - Math.max(range.from.getTime(), monthStart)) / DAY);
-    const year = y;
-    const month = m;
+    const daysFrom = (start: number) => Math.max(0, Math.round((Math.min(end, monthEnd) + 1 - Math.max(start, monthStart)) / DAY));
+    const overlap = daysFrom(range.from.getTime());
     if (overlap > 0) {
       parts.push(
-        salaryCostForMonth(businessId, year, month).then((cost) =>
-          overlap >= daysInMonth ? cost : cost.times(overlap).div(daysInMonth),
+        getSalaryCostsForMonth(businessId, y, m).then((operators) =>
+          operators.map((op) => {
+            const paidDays = daysFrom(Math.max(range.from.getTime(), Date.parse(op.startsFrom.toISOString().slice(0, 10))));
+            return dec(op.baseSalary).times(paidDays).plus(dec(op.bonus).times(overlap)).div(daysInMonth);
+          }),
         ),
       );
     }
@@ -1167,5 +1174,5 @@ export async function salaryCostForRange(businessId: string, range: DashboardRan
       y += 1;
     }
   }
-  return sum(await Promise.all(parts));
+  return sum((await Promise.all(parts)).flat());
 }

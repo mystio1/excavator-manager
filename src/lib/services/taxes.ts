@@ -227,12 +227,13 @@ export const NO_BILL_TAX: BillTax = { tax: ZERO, cgst: null, sgst: null, igst: n
 
 /** The tax on a GST bill. Amounts under the same tax are added up first and
  * taxed once, so a one-rate bill comes to exactly what it always did and
- * CGST + SGST is always the whole tax. */
+ * CGST + SGST is always the whole tax. "The same tax" is its name, kind and rate, not its row:
+ * GST@18% and IGST@18% picked on one bill both become the one its two states ask for. */
 export function billTax(parts: TaxPart[]): BillTax {
   const groups = new Map<string, { tax: TaxSnapshot; amounts: Decimal[] }>();
   for (const p of parts) {
     if (!p.tax) continue;
-    const key = savedTaxValue(p.tax);
+    const key = `${p.tax.kind}:${p.tax.rate}:${p.tax.name}`;
     const group = groups.get(key) ?? { tax: p.tax, amounts: [] };
     group.amounts.push(p.amount);
     groups.set(key, group);
