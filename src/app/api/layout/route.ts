@@ -12,10 +12,20 @@ export const GET = withApi("layout.get", async () => {
   if (auth.error) return auth.error;
   const { businessName, ownerName, businessId, businessFrozen, userId } = auth.session;
 
-  const [alerts, user] = await Promise.all([
+  const [alerts, user, business] = await Promise.all([
     businessFrozen ? Promise.resolve([]) : getAlerts(businessId),
     db.user.findFirst({ where: { id: userId, businessId }, select: { appPinHash: true } }),
+    db.business.findFirst({ where: { id: businessId }, select: { code: true, phone: true } }),
   ]);
 
-  return json({ businessName, ownerName, alerts, frozen: businessFrozen, hasPin: !!user?.appPinHash });
+  return json({
+    businessName,
+    ownerName,
+    // Filled into the Help & Support email (lib/use-help-mailto.ts).
+    businessCode: business?.code ?? null,
+    ownerPhone: business?.phone ?? null,
+    alerts,
+    frozen: businessFrozen,
+    hasPin: !!user?.appPinHash,
+  });
 });

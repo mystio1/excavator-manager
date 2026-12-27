@@ -46,20 +46,43 @@ afterAll(async () => {
 });
 
 describe("dashboard date range", () => {
-  it("revenue, received and the trend cover the chosen days and compare with the period before", async () => {
+  it("total and received cover the chosen days, and bills alone are not revenue", async () => {
     const { cards } = await getDashboardSummary(t.businessId, june);
-    expect(cards.revenueThisMonth).toBe(7010); // 5000 + 2000 + 10
+    expect(cards.totalAmountInRange).toBe(7010); // 5000 + 2000 + 10
+    expect(cards.revenueThisMonth).toBe(0);
     expect(cards.amountReceivedInRange).toBe(2000);
-    // previous 30 days = 2-31 May: 3500 -> (7010 - 3500) / 3500 = +100.3%
-    expect(cards.revenueTrendPct).toBe(100.3);
     // all-time figures do not move with the range
     expect(cards.amountReceived).toBe(2400);
+  });
+
+  it("revenue counts the work of the chosen days and compares with the period before", async () => {
+    const g = await createTenant("dash-range-work");
+    try {
+      const { businessId, excavatorId, customerId, siteId, operatorId } = g;
+      await db.site.update({ where: { id: siteId }, data: { bucketRate: 1000 } });
+      await db.workSession.create({
+        data: {
+          businessId, excavatorId, customerId, siteId, operatorId, startHourMeter: 0, status: "COMPLETED", attachment: "Bucket",
+          startDate: day("2026-05-20"), endDate: day("2026-07-01"), totalHours: 17,
+          dailyLogs: {
+            create: [["2026-05-20", 4], ["2026-06-01", 1], ["2026-06-30", 5], ["2026-07-01", 7]].map(([d, hoursWorked]) => ({
+              date: day(d as string), hoursWorked: hoursWorked as number, attachment: "Bucket",
+            })),
+          },
+        },
+      });
+      const { cards } = await getDashboardSummary(businessId, june);
+      expect(cards.revenueThisMonth).toBe(6000);
+      expect(cards.revenueTrendPct).toBe(50); // the 30 days before (2-31 May) made 4000
+    } finally {
+      await cleanupTenant(g.businessId);
+    }
   });
 
   it("a financial year (1 Apr - 31 Mar) picks up only that year's bills", async () => {
     const fy = dashboardRangeFromDays("2025-04-01", "2026-03-31");
     const { cards } = await getDashboardSummary(t.businessId, fy);
-    expect(cards.revenueThisMonth).toBe(1000);
+    expect(cards.totalAmountInRange).toBe(1000);
     expect(rangeDays(fy)).toBe(365);
   });
 
