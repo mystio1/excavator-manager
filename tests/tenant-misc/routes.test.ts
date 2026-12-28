@@ -126,7 +126,7 @@ describe("authentication", () => {
     const res = await layoutRoute(get("/layout"));
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(Object.keys(body).sort()).toEqual(["alerts", "businessCode", "businessName", "frozen", "hasPin", "ownerName", "ownerPhone"]);
+    expect(Object.keys(body).sort()).toEqual(["alerts", "businessCode", "businessName", "frozen", "hasPin", "ownerName", "ownerPhone", "tools"]);
     expect(body.frozen).toBe(false);
   });
 });
