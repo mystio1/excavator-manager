@@ -1,15 +1,15 @@
 import "../bills/pool";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import { dashboardRangeFromDays, getProfitOverview, salaryCostForRange } from "@/lib/services/dashboard";
+import { dashboardRangeFromDays, getDashboardSummary, getProfitOverview, salaryCostForRange } from "@/lib/services/dashboard";
 import { createExpense, deleteExpense, listExpenses } from "@/lib/services/expenses";
 import { updateDieselPrice } from "@/lib/services/settings";
 import { cleanupTenant, createTenant, type TestTenant } from "../helpers/tenant";
 import { buildScenario, type Scenario } from "../sites/fixture";
 
 /**
- * Business Profit = what every machine earned (Site Analysis valuation + bill lines not tied to
- * work + bill charges) - (operator salary + diesel + maintenance + other expenses), worked by hand.
+ * Business Profit = the Revenue card (hours x set rate + monthly rent - diesel) - (operator salary +
+ * maintenance + other expenses), worked by hand.
  *
  * Scenario (September 2026): work worth 6,12,750 at site rates, nothing billed.
  * Diesel litres recorded: PC200 540 L (incl. a 20 L top-up), JCB 391.5 L, PC210 310 L.
@@ -54,23 +54,22 @@ afterAll(async () => {
 });
 
 describe("business profit", () => {
-  it("revenue is all machines' work at site rates plus bill lines and charges, never GST", async () => {
+  it("revenue is all machines' work at site rates; bills, their charges and GST are not in it", async () => {
     const p = await getProfitOverview(t.businessId, sep);
     expect(p.details.revenue).toMatchObject({
-      work: 612750,
-      workBilled: 0,
-      workUnbilled: 612750,
+      workValue: 612750,
+      rental: 0,
+      diesel: 0,
       unpricedHours: 0,
-      otherBillLines: 10000,
-      charges: 500,
     });
-    expect(p.revenue).toBe(623250);
+    expect(p.details.notCounted).toEqual({ billLines: 10000, charges: 500 });
+    expect(p.revenue).toBe(612750);
   });
 
   it("without a diesel price, litres are reported as not costed", async () => {
     const p = await getProfitOverview(t.businessId, sep);
-    expect(p.details.expenses.diesel).toBe(0);
-    expect(p.details.expenses.uncostedLitres).toBe(1241.5); // 540 + 391.5 + 310
+    expect(p.details.revenue.diesel).toBe(0);
+    expect(p.details.revenue.uncostedLitres).toBe(1241.5); // 540 + 391.5 + 310
   });
 
   it("diesel: a machine's recorded purchases replace litres x price; the rest use the price", async () => {
@@ -89,28 +88,31 @@ describe("business profit", () => {
     const p = await getProfitOverview(t.businessId, sep);
     const e = p.details.expenses;
     // PC200: purchases 5,000. JCB: 391.5 x 90 = 35,235. PC210: 310 x 90 = 27,900.
-    expect(Object.fromEntries(e.dieselMachines.map((m) => [m.name, [m.method, m.cost]]))).toEqual({
-      "Komatsu PC200": ["purchases", 5000],
-      "JCB 3DX": ["litres", 35235],
-      "Komatsu PC210": ["litres", 27900],
+    const { revenueDetail, revenueThisMonth } = (await getDashboardSummary(t.businessId, sep)).cards;
+    expect(Object.fromEntries(revenueDetail.machines.map((m) => [m.name, [m.fromPurchases, m.diesel]]))).toMatchObject({
+      "Komatsu PC200": [true, 5000],
+      "JCB 3DX": [false, 35235],
+      "Komatsu PC210": [false, 27900],
     });
-    expect(e.diesel).toBe(68135);
-    expect(e.uncostedLitres).toBe(0);
+    expect(p.details.revenue).toMatchObject({ diesel: 68135, uncostedLitres: 0 });
+    // The same revenue as the card, with the diesel off once.
+    expect(p.revenue).toBe(612750 - 68135);
+    expect(p.revenue).toBe(revenueThisMonth);
     expect(e.service).toBe(800);
     expect(e.repairs).toBe(1200);
     expect(e.other).toBe(300);
 
     const salary = (await salaryCostForRange(t.businessId, sep)).toNumber();
     expect(e.salary).toBe(salary);
-    const expenses = Math.round((salary + 68135 + 2000 + 300) * 100) / 100;
+    const expenses = Math.round((salary + 2000 + 300) * 100) / 100;
     expect(p.expenses).toBe(expenses);
-    expect(p.netProfit).toBe(Math.round((623250 - expenses) * 100) / 100);
+    expect(p.netProfit).toBe(Math.round((612750 - 68135 - expenses) * 100) / 100);
 
     // Deleting the purchase sends PC200 back to litres x price: 540 x 90 = 48,600.
     if ("error" in purchase) throw new Error(purchase.error);
     await deleteExpense(t.businessId, t.actor, purchase.expense.id);
     const after = await getProfitOverview(t.businessId, sep);
-    expect(after.details.expenses.dieselMachines.find((m) => m.name === "Komatsu PC200")).toMatchObject({ method: "litres", cost: 48600 });
+    expect(after.details.revenue.diesel).toBe(68135 - 5000 + 48600);
   });
 
   it("expenses are tenant-scoped: another business can neither see nor delete them, nor use our machines", async () => {

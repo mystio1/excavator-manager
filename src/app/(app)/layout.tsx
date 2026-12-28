@@ -9,6 +9,7 @@ import { useLogout } from "@/lib/use-logout";
 import { SUPPORT_EMAIL, supportMailto } from "@/lib/support-contact";
 import { PIN_UNLOCKED_KEY } from "@/lib/appLock";
 import { ExcavatorLogo } from "@/components/excavator-logo";
+import { ToolsProvider } from "@/components/tools-context";
 import { AppLockScreen } from "@/components/app-lock-screen";
 import { Button } from "@/components/ui/button";
 import { Sidebar } from "@/components/shell/sidebar";
@@ -17,7 +18,7 @@ import { MobileTopBar } from "@/components/shell/mobile-top-bar";
 import { DesktopTopHeader } from "@/components/shell/desktop-top-header";
 
 type Alert = { level: "warning" | "danger"; message: string; href: string };
-type LayoutData = { businessName: string; ownerName: string; alerts: Alert[]; frozen: boolean; hasPin: boolean };
+type LayoutData = { businessName: string; ownerName: string; alerts: Alert[]; frozen: boolean; hasPin: boolean; tools?: string[] };
 
 function FrozenNotice() {
   const { logout, pending } = useLogout();
@@ -119,7 +120,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <MobileTopBar businessName={data.businessName} alerts={data.alerts} />
         <DesktopTopHeader ownerName={data.ownerName} alerts={data.alerts} />
         <main id="main-content" tabIndex={-1} className="flex-1 overflow-x-hidden outline-none bg-background pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0">
-          {children}
+          <ToolsProvider tools={data.tools}>{children}</ToolsProvider>
         </main>
         <BottomNav />
       </div>
